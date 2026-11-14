@@ -575,13 +575,13 @@ jobs:
           mapfile -t RELEASE_FILES < <(
             find openwrt/build_dir -type f -path '*/root-rockchip/etc/openwrt_release' -print
           )
-          if [ "\${#RELEASE_FILES[@]}" -ne 1 ]; then
-            echo "::error::Expected exactly one generated root-rockchip/etc/openwrt_release; found \${#RELEASE_FILES[@]}."
-            printf '%s\n' "\${RELEASE_FILES[@]}"
+          if [ "${#RELEASE_FILES[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one generated root-rockchip/etc/openwrt_release; found ${#RELEASE_FILES[@]}."
+            printf '%s\n' "${RELEASE_FILES[@]}"
             exit 1
           fi
 
-          RELEASE_FILE="\${RELEASE_FILES[0]}"
+          RELEASE_FILE="${RELEASE_FILES[0]}"
           echo "Version metadata: $RELEASE_FILE"
           cat "$RELEASE_FILE"
 
@@ -591,7 +591,7 @@ jobs:
           FIRMWARE_ARCH="$(sed -n "s/^DISTRIB_ARCH=['\"]\\([^'\"]*\\)['\"]$/\\1/p" "$RELEASE_FILE" | head -n1)"
 
           if [[ ! "$FIRMWARE_VERSION" =~ ^25\.12\.[0-9]+$ ]]; then
-            echo "::error::Invalid or incomplete 25.12 firmware version: '\${FIRMWARE_VERSION:-empty}'. Expected 25.12.x."
+            echo "::error::Invalid or incomplete 25.12 firmware version: '${FIRMWARE_VERSION:-empty}'. Expected 25.12.x."
             exit 1
           fi
           if [ -z "$FIRMWARE_REVISION" ]; then
@@ -599,11 +599,11 @@ jobs:
             exit 1
           fi
           if [ "$FIRMWARE_TARGET" != "rockchip/armv8" ]; then
-            echo "::error::Unexpected firmware target: '\${FIRMWARE_TARGET:-empty}'."
+            echo "::error::Unexpected firmware target: '${FIRMWARE_TARGET:-empty}'."
             exit 1
           fi
           if [ "$FIRMWARE_ARCH" != "aarch64_generic" ]; then
-            echo "::error::Unexpected firmware architecture: '\${FIRMWARE_ARCH:-empty}'."
+            echo "::error::Unexpected firmware architecture: '${FIRMWARE_ARCH:-empty}'."
             exit 1
           fi
 
