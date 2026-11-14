@@ -565,6 +565,57 @@ jobs:
           ccache -s | tee -a "$LOG"
           echo "===== Build completed =====" | tee -a "$LOG"
 
+      - name: "19.05 - Extract exact iStoreOS firmware version"
+        if: success()
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          echo "===== Read version from the firmware root filesystem ====="
+          mapfile -t RELEASE_FILES < <(
+            find openwrt/build_dir -type f -path '*/root-rockchip/etc/openwrt_release' -print
+          )
+          if [ "\${#RELEASE_FILES[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one generated root-rockchip/etc/openwrt_release; found \${#RELEASE_FILES[@]}."
+            printf '%s\n' "\${RELEASE_FILES[@]}"
+            exit 1
+          fi
+
+          RELEASE_FILE="\${RELEASE_FILES[0]}"
+          echo "Version metadata: $RELEASE_FILE"
+          cat "$RELEASE_FILE"
+
+          FIRMWARE_VERSION="$(sed -n "s/^DISTRIB_RELEASE=['\"]\\([^'\"]*\\)['\"]$/\\1/p" "$RELEASE_FILE" | head -n1)"
+          FIRMWARE_REVISION="$(sed -n "s/^DISTRIB_REVISION=['\"]\\([^'\"]*\\)['\"]$/\\1/p" "$RELEASE_FILE" | head -n1)"
+          FIRMWARE_TARGET="$(sed -n "s/^DISTRIB_TARGET=['\"]\\([^'\"]*\\)['\"]$/\\1/p" "$RELEASE_FILE" | head -n1)"
+          FIRMWARE_ARCH="$(sed -n "s/^DISTRIB_ARCH=['\"]\\([^'\"]*\\)['\"]$/\\1/p" "$RELEASE_FILE" | head -n1)"
+
+          if [[ ! "$FIRMWARE_VERSION" =~ ^25\.12\.[0-9]+$ ]]; then
+            echo "::error::Invalid or incomplete 25.12 firmware version: '\${FIRMWARE_VERSION:-empty}'. Expected 25.12.x."
+            exit 1
+          fi
+          if [ -z "$FIRMWARE_REVISION" ]; then
+            echo "::error::DISTRIB_REVISION is missing from the generated firmware metadata."
+            exit 1
+          fi
+          if [ "$FIRMWARE_TARGET" != "rockchip/armv8" ]; then
+            echo "::error::Unexpected firmware target: '\${FIRMWARE_TARGET:-empty}'."
+            exit 1
+          fi
+          if [ "$FIRMWARE_ARCH" != "aarch64_generic" ]; then
+            echo "::error::Unexpected firmware architecture: '\${FIRMWARE_ARCH:-empty}'."
+            exit 1
+          fi
+
+          {
+            echo "FIRMWARE_VERSION=$FIRMWARE_VERSION"
+            echo "FIRMWARE_REVISION=$FIRMWARE_REVISION"
+          } >> "$GITHUB_ENV"
+
+          echo "Verified exact firmware version: $FIRMWARE_VERSION"
+          echo "Verified source revision: $FIRMWARE_REVISION"
+          echo "Verified target/architecture: $FIRMWARE_TARGET / $FIRMWARE_ARCH"
+
       - name: "19.1 - List official-format firmware images"
         if: success()
         shell: bash
@@ -613,7 +664,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: H69K-iStoreOS-25.12-Firmware
+          name: H69K-iStoreOS-${{ env.FIRMWARE_VERSION }}-Firmware
           path: |
             openwrt/bin/targets/rockchip/**
             !openwrt/bin/targets/rockchip/**/packages/**
@@ -639,6 +690,13 @@ jobs:
             exit 1
           fi
           echo "Latest 24.10 firmware release: ${V24_TAG}"
+          V24_VERSION="${V24_TAG#v}"
+          V24_VERSION="${V24_VERSION%%-h69k-*}"
+          if [[ ! "$V24_VERSION" =~ ^24\.10\.[0-9]+$ ]]; then
+            echo "::error::Cannot extract an exact 24.10 version from release tag: $V24_TAG"
+            exit 1
+          fi
+          echo "Exact 24.10 firmware version: ${V24_VERSION}"
 
           echo "===== Download the 24.10 firmware artifact ====="
           WORK_DIR="$RUNNER_TEMP/h69k-combined-release"
@@ -690,8 +748,8 @@ jobs:
           }
 
           echo "===== Collect 24.10 and 25.12 firmware ====="
-          copy_firmware "24.10" "$V24_DIR"
-          copy_firmware "25.12" "$V25_DIR"
+          copy_firmware "$V24_VERSION" "$V24_DIR"
+          copy_firmware "$FIRMWARE_VERSION" "$V25_DIR"
 
           echo "===== Release assets ====="
           ls -lh "$RELEASE_DIR"
@@ -700,20 +758,20 @@ jobs:
             exit 1
           }
 
-          TAG="h69k-unified-25.12-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          TAG="h69k-unified-${FIRMWARE_VERSION}-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           NOTES="$WORK_DIR/release-notes.md"
           cat > "$NOTES" <<EOF
           ## HINLINK OPC-H69K 双版本固件
 
           本次 Release 将两个版本的 H69K 固件放在同一发布页，文件名以版本号区分：
 
-          - **iStoreOS 24.10**：来自最近一次成功的 24.10 正式发布（Tag：${V24_TAG}）
-          - **iStoreOS 25.12**：来自本次成功的 25.12 工作流（Run ID：${GITHUB_RUN_ID}）
+          - **iStoreOS ${V24_VERSION}**：来自最近一次成功的 24.10 正式发布（Tag：${V24_TAG}）
+          - **iStoreOS ${FIRMWARE_VERSION}**：来自本次成功的 25.12 工作流（Revision：${FIRMWARE_REVISION}，Run ID：${GITHUB_RUN_ID}）
 
           ### 文件说明
-          - \`H69K-iStoreOS-24.10-*\`：24.10 固件及相关构建信息
-          - \`H69K-iStoreOS-25.12-*\`：25.12 固件及相关构建信息
-          - \`SHA256SUMS-24.10.txt\` / \`SHA256SUMS-25.12.txt\`：对应版本文件的 SHA256 校验值
+          - \`H69K-iStoreOS-${V24_VERSION}-*\`：24.10 固件及相关构建信息
+          - \`H69K-iStoreOS-${FIRMWARE_VERSION}-*\`：25.12 固件及相关构建信息
+          - \`SHA256SUMS-${V24_VERSION}.txt\` / \`SHA256SUMS-${FIRMWARE_VERSION}.txt\`：对应完整版本文件的 SHA256 校验值
 
           适用设备：HINLINK OPC-H69K（hinlink_opc-h6xk）。
 
@@ -723,7 +781,7 @@ jobs:
           echo "===== Create combined GitHub Release ====="
           gh release create "$TAG" "$RELEASE_DIR"/* \
             --repo "$GITHUB_REPOSITORY" \
-            --title "H69K iStoreOS 24.10 + 25.12 双版本固件（Build #${GITHUB_RUN_NUMBER}）" \
+            --title "H69K iStoreOS ${V24_VERSION} + ${FIRMWARE_VERSION} 双版本固件（Build #${GITHUB_RUN_NUMBER}）" \
             --notes-file "$NOTES" \
             --latest
 
@@ -732,7 +790,7 @@ jobs:
 
           echo "===== New combined release exists; clean older combined releases ====="
           OLD_TAGS="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 \
-            --json tagName --jq '.[].tagName | select(startswith("h69k-unified-25.12-"))')"
+            --json tagName --jq '.[].tagName | select(startswith("h69k-unified-25.12"))')"
 
           while IFS= read -r old_tag; do
             [ -n "$old_tag" ] || continue
