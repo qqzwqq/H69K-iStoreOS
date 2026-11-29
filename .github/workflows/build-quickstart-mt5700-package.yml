@@ -67,7 +67,7 @@ jobs:
           mkdir -p openwrt/package/luci-app-quickstart-mt5700
           cp -a "$GITHUB_WORKSPACE/luci-app-quickstart-mt5700-source/." \
             openwrt/package/luci-app-quickstart-mt5700/
-          grep -q 'PKG_VERSION:=0.1.0' \
+          grep -q 'PKG_VERSION:=0.1.1' \
             openwrt/package/luci-app-quickstart-mt5700/Makefile
 
       - name: Update feeds
@@ -116,7 +116,7 @@ jobs:
       - name: Upload package artifact
         uses: actions/upload-artifact@v4
         with:
-          name: luci-app-quickstart-mt5700-0.1.0-25.12-aarch64_generic
+          name: luci-app-quickstart-mt5700-0.1.1-25.12-aarch64_generic
           path: artifacts/25.12/*
           if-no-files-found: error
           retention-days: 7
