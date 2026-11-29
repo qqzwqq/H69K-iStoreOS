@@ -121,7 +121,7 @@ const Card = defineComponent({
         const includeSsb = now - lastSsb >= 15000;
         const result = await props.context.request('/snapshot' + (includeSsb ? '?ssb=1' : ''));
         if (!alive) return;
-        data.value.usage = result.usage || data.value.usage;
+        if (result.usage && result.usage.success !== false) data.value.usage = result.usage;
         if (!editingDay.value && data.value.usage && data.value.usage.reset_day) resetDay.value = Number(data.value.usage.reset_day);
         const signalPatch = Object.assign({}, result.signal || {});
         if (!signalPatch.ssb) delete signalPatch.ssb;
@@ -139,7 +139,7 @@ const Card = defineComponent({
         } else {
           rateState.value = null; down.value = 0; up.value = 0;
         }
-        error.value = '';
+        error.value = result.usage_error || (result.usage && result.usage.success === false ? result.usage.error : '') || (result.rate && result.rate.success === false ? result.rate.error : '');
       } catch (e) {
         error.value = e && e.message ? e.message : '读取失败';
       } finally {
