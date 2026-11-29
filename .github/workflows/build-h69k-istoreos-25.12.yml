@@ -80,6 +80,10 @@ jobs:
           rustc --version
           cargo --version
           rustup target list --installed | grep -qx 'aarch64-unknown-linux-musl'
+          TARGET_LIBDIR="$("$HOME/.cargo/bin/rustc" --print target-libdir --target aarch64-unknown-linux-musl)"
+          test -d "$TARGET_LIBDIR"
+          find "$TARGET_LIBDIR" -maxdepth 1 -name 'libcore-*.rlib' -print -quit | grep -q .
+          echo "Verified ARM64 musl core library: $TARGET_LIBDIR"
           RUST_TARGET_LIBDIR="$(rustc --print target-libdir --target aarch64-unknown-linux-musl)"
           test -d "$RUST_TARGET_LIBDIR" || { echo "::error::Rust ARM64 musl standard library is missing"; exit 1; }
           echo "Rust target std verified: $RUST_TARGET_LIBDIR"
