@@ -619,10 +619,10 @@ jobs:
             iwlwifi-firmware-ax211 \
             iwlwifi-firmware-ax411 \
             iwlwifi-firmware-be200 \
-            mt7915-firmware \
-            mt7922-firmware \
-            mt7925-firmware \
-            mt7992-firmware \
+            kmod-mt7915-firmware \
+            kmod-mt7922-firmware \
+            kmod-mt7925-firmware \
+            kmod-mt7992-firmware \
             kmod-mt7996-firmware; do
             check_config "CONFIG_PACKAGE_${package}"
           done
