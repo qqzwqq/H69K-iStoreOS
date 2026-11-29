@@ -200,13 +200,22 @@ jobs:
           grep -E '^src-git nas_(packages|luci) ' feeds.conf.default
 
           ./scripts/feeds update -a
+
+          # Pin the exact canonical feed revisions used by official QuickStart 0.17.1-rc20261028-r2.
+          git -C feeds/nas_packages checkout --detach 7fd4f8d5a968971d23fdcc358a21b2cba59382ef
+          git -C feeds/nas_luci checkout --detach a5b59a923c314619a8b87676121dd3dba1e7b69c
+          test "$(git -C feeds/nas_packages rev-parse HEAD)" = "7fd4f8d5a968971d23fdcc358a21b2cba59382ef"
+          test "$(git -C feeds/nas_luci rev-parse HEAD)" = "a5b59a923c314619a8b87676121dd3dba1e7b69c"
+
           ./scripts/feeds install -a
 
-          # 明确安装 Quickstart 和 LuCI 前端；若源码 feed 中缺少包则立即失败
+          # Install the complete official QuickStart stack: runtime, NetPolicy and LuCI homepage.
           ./scripts/feeds install -p nas_packages quickstart
+          ./scripts/feeds install -p nas_packages quickstart-netpolicy
           ./scripts/feeds install -p nas_luci luci-app-quickstart
 
           test -s package/feeds/nas_packages/quickstart/Makefile -o -s package/feeds/nas_packages/net/quickstart/Makefile
+          test -s package/feeds/nas_packages/quickstart-netpolicy/Makefile -o -s package/feeds/nas_packages/net/quickstart-netpolicy/Makefile
           test -s package/feeds/nas_luci/luci-app-quickstart/Makefile -o -s package/feeds/nas_luci/luci/luci-app-quickstart/Makefile
 
 
@@ -226,6 +235,20 @@ jobs:
 
           chmod +x "$SCRIPT"
           "$SCRIPT"
+
+          # Add the independent MT5700 homepage card without replacing the official QuickStart cards.
+          CARD_SOURCE="$GITHUB_WORKSPACE/luci-app-quickstart-mt5700-source"
+          test -s "$CARD_SOURCE/Makefile"
+          test -s "$CARD_SOURCE/root/usr/share/quickstart/cards.d/mt5700.json"
+          test -s "$CARD_SOURCE/root/usr/lib/lua/luci/controller/quickstart_mt5700.lua"
+          test -s "$CARD_SOURCE/root/www/luci-static/quickstart-mt5700/mt5700.0b13cafe.js"
+          grep -q 'PKG_VERSION:=0.1.8' "$CARD_SOURCE/Makefile"
+          python3 -m json.tool "$CARD_SOURCE/root/usr/share/quickstart/cards.d/mt5700.json" >/dev/null
+          rm -rf package/luci-app-quickstart-mt5700
+          mkdir -p package/luci-app-quickstart-mt5700
+          cp -a "$CARD_SOURCE/." package/luci-app-quickstart-mt5700/
+          test -s package/luci-app-quickstart-mt5700/Makefile
+          echo "QuickStart MT5700 v0.1.8 independent card source prepared."
 
           # Build DiskMan from its upstream source. The source repository includes
           # the Simplified Chinese PO catalog; luci.mk generates the i18n package.
@@ -475,7 +498,9 @@ jobs:
           check_config CONFIG_PACKAGE_kmod-i2c-core
           check_config CONFIG_PACKAGE_i2c-tools
           check_config CONFIG_PACKAGE_quickstart
+          check_config CONFIG_PACKAGE_quickstart-netpolicy
           check_config CONFIG_PACKAGE_luci-app-quickstart
+          check_config CONFIG_PACKAGE_luci-app-quickstart-mt5700
           check_config CONFIG_PACKAGE_luci-app-store
 
           echo "===== 6. 验证 RAID 与磁盘管理组件 ====="
