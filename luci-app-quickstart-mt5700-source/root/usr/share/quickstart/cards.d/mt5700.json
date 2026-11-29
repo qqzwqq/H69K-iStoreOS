@@ -4,11 +4,11 @@
   "title": "MT5700 5G 信号与流量",
   "glyph": "signal",
   "abi": "quickstart-card-v1",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "entry": "/luci-static/quickstart-mt5700/mt5700.0b13cafe.js",
   "apiBase": "/cgi-bin/luci/admin/services/quickstart-mt5700/card",
   "forms": {
-    "standard": { "minWidth": 300, "minHeight": 360 },
+    "standard": { "minWidth": 260, "minHeight": 360 },
     "summary": { "minWidth": 240, "minHeight": 150 }
   },
   "stacked": ["summary"]
