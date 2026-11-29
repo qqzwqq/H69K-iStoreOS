@@ -80,6 +80,7 @@ function fmtBytes(v) {
   return (i ? n.toFixed(2) : Math.round(n)) + ' ' + units[i];
 }
 function fmtRate(v) { return fmtBytes(v) + '/s'; }
+function fmtMbps(v) { return ((Number(v) || 0) * 8 / 1000000).toFixed(2) + ' Mbps'; }
 function fmtDuration(seconds) {
   const s = Math.max(0, Math.floor(seconds || 0)), d = Math.floor(s / 86400);
   const h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
@@ -101,16 +102,15 @@ const Card = defineComponent({
   setup(props) {
     const data = ref({ usage: null, rate: null, signal: null });
     const rateState = ref(null), down = ref(0), up = ref(0);
-    const busy = ref(false), controlBusy = ref(false), error = ref(''), lastSsb = ref(0), resetDay = ref(1), editingDay = ref(false);
+    const busy = ref(false), error = ref(''), lastSsb = ref(0);
     let timer = null, alive = true, requestBusy = false;
     const signal = computed(() => parseSignal(data.value.signal || {}));
     const usage = computed(() => data.value.usage || {});
+    const sourceLabel = computed(() => usage.value.source === 'modem' ? '模组 AT' : '物理网卡');
     const connectionDuration = computed(() => {
-      const raw = data.value.signal && data.value.signal.flow && data.value.signal.flow.success
-        ? lineValue(data.value.signal.flow.data, 'DSFLOWQRY') : null;
-      if (!raw) return '—';
-      const seconds = parseInt(raw.split(',')[0].trim(), 16);
-      return Number.isFinite(seconds) && seconds >= 0 ? fmtDuration(seconds) : '—';
+      const start = Number(usage.value.start_ts) || 0;
+      const end = Number(usage.value.now_ts) || Number(usage.value.last_ts) || 0;
+      return start > 0 && end >= start ? fmtDuration(end - start) : '—';
     });
 
     async function refresh() {
@@ -122,7 +122,6 @@ const Card = defineComponent({
         const result = await props.context.request('/snapshot' + (includeSsb ? '?ssb=1' : ''));
         if (!alive) return;
         if (result.usage && result.usage.success !== false) data.value.usage = result.usage;
-        if (!editingDay.value && data.value.usage && data.value.usage.reset_day) resetDay.value = Number(data.value.usage.reset_day);
         const signalPatch = Object.assign({}, result.signal || {});
         if (!signalPatch.ssb) delete signalPatch.ssb;
         data.value.signal = Object.assign({}, data.value.signal || {}, signalPatch);
@@ -146,37 +145,6 @@ const Card = defineComponent({
         requestBusy = false;
       }
     }
-    async function usageControl(action, extra = {}) {
-      if (controlBusy.value || !alive) return;
-      controlBusy.value = true;
-      try {
-        const result = await props.context.request('/usage-control', {
-          method: 'POST', body: JSON.stringify(Object.assign({ action }, extra))
-        });
-        if (result && result.success && result.usage) {
-          data.value.usage = result.usage;
-          if (result.usage.reset_day) resetDay.value = Number(result.usage.reset_day);
-          error.value = '';
-        } else throw new Error(result && result.error || '设置失败');
-      } catch (e) { error.value = e.message || '设置失败'; }
-      finally { controlBusy.value = false; }
-    }
-    async function changeSource(event) {
-      const source = event && event.target ? event.target.value : 'netdev';
-      await usageControl('set_source', { source });
-    }
-    async function togglePersist() {
-      await usageControl(usage.value.persist ? 'persist_off' : 'persist_on');
-    }
-    async function saveResetDay() {
-      const day = Number(resetDay.value);
-      if (!Number.isInteger(day) || day < 1 || day > 31) {
-        error.value = '每月清零日必须是 1–31';
-        return;
-      }
-      await usageControl('set_reset_day', { day });
-      editingDay.value = false;
-    }
     async function resetUsage() {
       if (busy.value || !alive) return;
       if (!window.confirm('确定清零 MT5700 本次使用量和峰值速率吗？')) return;
@@ -195,7 +163,7 @@ const Card = defineComponent({
       if (!document.querySelector('link[data-mt5700-quickstart-style]')) {
         styleLink = document.createElement('link');
         styleLink.rel = 'stylesheet';
-        styleLink.href = '/luci-static/quickstart-mt5700/mt5700.css?v=0.1.3';
+        styleLink.href = '/luci-static/quickstart-mt5700/mt5700.css?v=0.1.4';
         styleLink.dataset.mt5700QuickstartStyle = '1';
         document.head.appendChild(styleLink);
       }
@@ -210,7 +178,7 @@ const Card = defineComponent({
       const best = ssbValues.reduce((acc, v, i) => v !== null && (acc.value === null || v > acc.value) ? { index: i, value: v } : acc, { index: -1, value: null });
       if (props.context.form === 'summary') {
         return el('div', 'mt5700-summary', [
-          el('div', 'mt5700-summary-top', [el('strong', '', 'MT5700'), el('span', s.connected ? 'mt5700-pill online' : 'mt5700-pill', s.connected ? '5G/蜂窝在线' : '未驻网')]),
+          el('div', 'mt5700-summary-top', [el('strong', '', 'MT5700 · 实时 · ' + sourceLabel.value), el('span', s.connected ? 'mt5700-pill online' : 'mt5700-pill', s.connected ? '5G/蜂窝在线' : '未驻网')]),
           el('div', 'mt5700-summary-metrics', [
             el('span', '', 'RSRP ' + (s.rsrp === null ? '—' : s.rsrp + ' dBm')),
             el('span', '', '下载 ' + fmtRate(down.value)),
@@ -220,7 +188,7 @@ const Card = defineComponent({
       }
       return el('section', 'mt5700-card', [
         el('header', 'mt5700-head', [
-          el('div', 'mt5700-head-title', [el('span', 'mt5700-mark', '5G'), el('div', '', [el('strong', '', 'MT5700 网络状态'), el('small', '', '5G 信号 · 实时流量')])]),
+          el('div', 'mt5700-head-title', [el('span', 'mt5700-mark', '5G'), el('div', '', [el('strong', '', 'MT5700 网络状态'), el('small', '', '5G 信号 · 实时 · ' + sourceLabel.value)])]),
           el('span', s.connected ? 'mt5700-pill online' : 'mt5700-pill', s.connected ? '已连接' : (s.rat || '未驻网'))
         ]),
         el('section', 'mt5700-signal', [
@@ -242,40 +210,20 @@ const Card = defineComponent({
           }))
         ]),
         el('section', 'mt5700-traffic', [
-          el('div', 'mt5700-section-title', ['流量统计', el('button', 'mt5700-reset', busy.value ? '清零中…' : '持久化清零', { type: 'button', disabled: busy.value, onClick: resetUsage })]),
+          el('div', 'mt5700-section-title', ['流量统计 · 实时 · ' + sourceLabel.value, el('button', 'mt5700-reset', busy.value ? '清零中…' : '持久化清零', { type: 'button', disabled: busy.value, onClick: resetUsage })]),
           el('div', 'mt5700-live-rates', [
             el('div', 'mt5700-rate down', [el('small', '', '实时下行'), el('strong', '', fmtRate(down.value))]),
             el('div', 'mt5700-rate up', [el('small', '', '实时上行'), el('strong', '', fmtRate(up.value))])
           ]),
           el('div', 'mt5700-usage-caption', '本次使用量'),
           el('div', 'mt5700-usage-grid', [
-            metric('Down', fmtBytes(u.total_rx || 0)), metric('Up', fmtBytes(u.total_tx || 0)), metric('Total', fmtBytes((u.total_rx || 0) + (u.total_tx || 0)))
+            metric('下行', fmtBytes(u.total_rx || 0)), metric('上行', fmtBytes(u.total_tx || 0)), metric('合计', fmtBytes((u.total_rx || 0) + (u.total_tx || 0)))
           ]),
           el('div', 'mt5700-traffic-foot', [
-            el('span', '', '连接时长 ' + connectionDuration.value),
-            el('span', '', '峰值 ↓ ' + fmtRate(u.peak_rx || 0)),
-            el('span', '', '峰值 ↑ ' + fmtRate(u.peak_tx || 0))
+            el('span', '', '累计时长 ' + connectionDuration.value),
+            el('span', '', '峰值 ↓ ' + fmtMbps(u.peak_rx || 0) + ' · ↑ ' + fmtMbps(u.peak_tx || 0))
           ]),
-          h('div', { class: 'mt5700-usage-controls' }, [
-            h('label', { class: 'mt5700-control-field' }, [
-              h('span', {}, '统计来源'),
-              h('select', { value: u.source || 'netdev', disabled: controlBusy.value, onChange: changeSource }, [
-                h('option', { value: 'netdev' }, '物理网卡'),
-                h('option', { value: 'modem' }, '模组 AT')
-              ])
-            ]),
-            h('button', { class: 'mt5700-reset mt5700-persist', type: 'button', disabled: controlBusy.value, onClick: togglePersist },
-              (u.persist ? '关闭持久化' : '开启持久化')),
-            h('label', { class: 'mt5700-control-field' }, [
-              h('span', {}, '每月清零日'),
-              h('input', { type: 'number', min: 1, max: 31, value: resetDay.value, disabled: controlBusy.value,
-                onFocus: () => { editingDay.value = true; },
-                onBlur: () => { editingDay.value = false; },
-                onInput: e => { resetDay.value = e.target.value; } })
-            ]),
-            h('button', { class: 'mt5700-reset mt5700-save-day', type: 'button', disabled: controlBusy.value, onClick: saveResetDay }, '保存')
-          ]),
-          el('div', 'mt5700-device', '统计接口：' + (u.device || (data.value.rate && data.value.rate.device) || '等待识别') + ' · 每月 ' + (u.reset_day || 1) + ' 日自动清零 · 持久化' + (u.persist ? '已开启' : '未开启'))
+          el('div', 'mt5700-device', '统计来源：实时 · ' + sourceLabel.value + ' · ' + (u.source === 'modem' ? '模组累计' : (u.device || (data.value.rate && data.value.rate.device) || '等待识别')) + ' · 每月 ' + (u.reset_day || 1) + ' 日自动清零 · 持久化' + (u.persist ? '已开启' : '未开启'))
         ]),
         error.value ? el('div', 'mt5700-error', error.value) : null
       ]);

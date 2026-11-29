@@ -73,7 +73,6 @@ function snapshot()
 	if not has_nr_metrics then
 		hcsq = at(conn, "AT^HCSQ?")
 	end
-	local flow = at(conn, "AT^DSFLOWQRY")
 
 	local ssb = nil
 	if http.formvalue("ssb") == "1" then
@@ -90,7 +89,6 @@ function snapshot()
 		signal = {
 			monsc = monsc,
 			hcsq = hcsq,
-			flow = flow,
 			ssb = ssb
 		}
 	})
