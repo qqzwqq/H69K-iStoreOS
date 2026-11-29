@@ -2,6 +2,7 @@ module("luci.controller.quickstart_mt5700", package.seeall)
 
 local http = require "luci.http"
 local ubus = require "ubus"
+local jsonc = require "luci.jsonc"
 
 local function call_ubus(conn, object, method, args)
 	local ok, result = pcall(function()
@@ -31,6 +32,8 @@ function index()
 		call("snapshot"), nil).leaf = true
 	entry({"admin", "services", "quickstart-mt5700", "card", "reset"},
 		call("reset"), nil).leaf = true
+	entry({"admin", "services", "quickstart-mt5700", "card", "usage-control"},
+		call("usage_control"), nil).leaf = true
 end
 
 function snapshot()
@@ -51,6 +54,7 @@ function snapshot()
 	if not (monsc and type(monsc.data) == "string" and monsc.data:find("%^MONSC:%s*NR")) then
 		hcsq = at(conn, "AT^HCSQ?")
 	end
+	local flow = at(conn, "AT^DSFLOWQRY")
 
 	local ssb = nil
 	if http.formvalue("ssb") == "1" then
@@ -68,6 +72,7 @@ function snapshot()
 			monsc = monsc,
 			hfreq = hfreq,
 			hcsq = hcsq,
+			flow = flow,
 			ssb = ssb
 		}
 	})
@@ -86,6 +91,46 @@ function reset()
 	conn:close()
 	if not result then
 		return write_json({ success = false, error = err or "reset_failed" }, 503)
+	end
+	return write_json({ success = true, usage = result })
+end
+
+function usage_control()
+	if http.getenv("REQUEST_METHOD") ~= "POST" then
+		return write_json({ success = false, error = "method_not_allowed" }, 405)
+	end
+	local body = jsonc.parse(http.content() or "{}") or {}
+	local action = body.action
+	local allowed = {
+		persist_on = true,
+		persist_off = true,
+		set_reset_day = true,
+		set_source = true
+	}
+	if type(action) ~= "string" or not allowed[action] then
+		return write_json({ success = false, error = "invalid_action" }, 400)
+	end
+	local args = { action = action }
+	if action == "set_reset_day" then
+		local day = tonumber(body.day)
+		if not day or day < 1 or day > 31 or day % 1 ~= 0 then
+			return write_json({ success = false, error = "invalid_reset_day" }, 400)
+		end
+		args.day = day
+	elseif action == "set_source" then
+		if body.source ~= "netdev" and body.source ~= "modem" then
+			return write_json({ success = false, error = "invalid_source" }, 400)
+		end
+		args.source = body.source
+	end
+	local conn = ubus.connect()
+	if not conn then
+		return write_json({ success = false, error = "ubus_unavailable" }, 503)
+	end
+	local result, err = call_ubus(conn, "mt5700", "usage_ctl", args)
+	conn:close()
+	if not result then
+		return write_json({ success = false, error = err or "usage_control_failed" }, 503)
 	end
 	return write_json({ success = true, usage = result })
 end
