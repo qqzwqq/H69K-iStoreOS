@@ -84,6 +84,12 @@
 | `kmod-hwmon-pwmfan` | PWM 风扇监控及相关驱动支持 |
 | `kmod-thermal` | 内核温控相关功能 |
 
+### QuickStart MT5700 首页接入插件
+
+- 独立源码目录：`luci-app-quickstart-mt5700-source/`。
+- 目标是在 QuickStart 原有「流量统计」卡片内部显示 MT5700 5G 信号，不新增独立卡片。
+- 当前先建立源码工程骨架和集成方案文档；宿主注入接口确认、数据适配和 UI 实现完成前，不作为可用安装包发布。
+
 ### 插件集成方式
 
 - **H69K 风扇插件：** 使用仓库中的 `luci-app-fan-h69k-build-source-1.3-25.zip` 准备源码。
