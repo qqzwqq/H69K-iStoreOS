@@ -71,6 +71,10 @@ jobs:
           cargo --version
           rustup target list --installed \
             | grep -qx 'aarch64-unknown-linux-musl'
+          TARGET_LIBDIR="$("$HOME/.cargo/bin/rustc" --print target-libdir --target aarch64-unknown-linux-musl)"
+          test -d "$TARGET_LIBDIR"
+          find "$TARGET_LIBDIR" -maxdepth 1 -name 'libcore-*.rlib' -print -quit | grep -q .
+          echo "Verified ARM64 musl core library: $TARGET_LIBDIR"
 
       # 5. 获取官方 iStoreOS 24.10 源码
       - name: Clone official iStoreOS 24.10 source
