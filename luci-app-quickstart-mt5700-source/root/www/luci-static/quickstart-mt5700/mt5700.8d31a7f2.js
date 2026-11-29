@@ -195,7 +195,7 @@ const Card = defineComponent({
           el('div', 'mt5700-section-title', ['信号强度', el('span', 'mt5700-rat', s.rat || '—')]),
           el('div', 'mt5700-signal-main', [
             el('div', 'mt5700-rsrp', [el('strong', '', s.rsrp === null ? '—' : String(s.rsrp)), el('small', '', 'dBm'), el('span', 'mt5700-quality', [el('i', '', ''), sig.label])]),
-            h('div', { class: 'mt5700-bars', 'aria-label': '信号格 ' + bars + '/4' }, [1,2,3,4].map(i => el('i', i <= bars ? 'active' : '', '')))
+            h('div', { class: 'mt5700-bars', 'aria-label': '信号格 ' + bars + '/4', style: { '--beam-color': sig.color } }, [1,2,3,4].map(i => el('i', i <= bars ? 'active' : '', '')))
           ]),
           el('div', 'mt5700-submetrics', [
             metric('RSRP', s.rsrp, 'dBm'), metric('RSRQ', s.rsrq, 'dB'), metric('SINR', s.sinr, 'dB')
