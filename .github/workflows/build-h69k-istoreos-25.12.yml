@@ -501,7 +501,6 @@ jobs:
             mt7915-firmware \
             mt7922-firmware \
             mt7925-firmware \
-            mt7990-firmware \
             mt7992-firmware \
             mt7996-firmware;
             check_config "CONFIG_PACKAGE_${package}"
