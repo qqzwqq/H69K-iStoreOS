@@ -623,7 +623,7 @@ jobs:
             mt7922-firmware \
             mt7925-firmware \
             mt7992-firmware \
-            mt7996-firmware; do
+            kmod-mt7996-firmware; do
             check_config "CONFIG_PACKAGE_${package}"
           done
           echo "Wi-Fi driver/firmware configuration checks passed."
