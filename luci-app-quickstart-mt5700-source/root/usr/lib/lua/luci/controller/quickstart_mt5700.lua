@@ -22,7 +22,14 @@ local function at(conn, command)
 end
 
 local function write_json(value, status)
-	http.status(status or 200, status == 200 and "OK" or "Service Unavailable")
+	local code = status or 200
+	local messages = {
+		[200] = "OK",
+		[400] = "Bad Request",
+		[405] = "Method Not Allowed",
+		[503] = "Service Unavailable"
+	}
+	http.status(code, messages[code] or "Error")
 	http.prepare_content("application/json")
 	http.write_json(value)
 end
