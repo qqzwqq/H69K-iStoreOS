@@ -102,7 +102,7 @@ const Card = defineComponent({
   setup(props) {
     const data = ref({ usage: null, rate: null, signal: null });
     const rateState = ref(null), down = ref(0), up = ref(0);
-    const busy = ref(false), error = ref(''), lastSsb = ref(0);
+    const busy = ref(false), error = ref('');
     let timer = null, alive = true, requestBusy = false;
     const signal = computed(() => parseSignal(data.value.signal || {}));
     const usage = computed(() => data.value.usage || {});
@@ -118,14 +118,12 @@ const Card = defineComponent({
       requestBusy = true;
       try {
         const now = Date.now();
-        const includeSsb = now - lastSsb >= 15000;
-        const result = await props.context.request('/snapshot' + (includeSsb ? '?ssb=1' : ''));
+        const result = await props.context.request('/snapshot');
         if (!alive) return;
         if (result.usage && result.usage.success !== false) data.value.usage = result.usage;
         const signalPatch = Object.assign({}, result.signal || {});
         if (!signalPatch.ssb) delete signalPatch.ssb;
         data.value.signal = Object.assign({}, data.value.signal || {}, signalPatch);
-        if (result.signal && result.signal.ssb) lastSsb = now;
         if (result.rate && result.rate.success) {
           const r = result.rate, prev = rateState.value;
           if (prev && prev.device === r.device && r.rx_bytes >= prev.rx && r.tx_bytes >= prev.tx) {
@@ -138,7 +136,7 @@ const Card = defineComponent({
         } else {
           rateState.value = null; down.value = 0; up.value = 0;
         }
-        error.value = result.usage_error || (result.usage && result.usage.success === false ? result.usage.error : '') || (result.rate && result.rate.success === false ? result.rate.error : '');
+        error.value = result.ssb_error || result.usage_error || (result.usage && result.usage.success === false ? result.usage.error : '') || (result.rate && result.rate.success === false ? result.rate.error : '');
       } catch (e) {
         error.value = e && e.message ? e.message : '读取失败';
       } finally {
@@ -163,7 +161,7 @@ const Card = defineComponent({
       if (!document.querySelector('link[data-mt5700-quickstart-style]')) {
         styleLink = document.createElement('link');
         styleLink.rel = 'stylesheet';
-        styleLink.href = '/luci-static/quickstart-mt5700/mt5700.css?v=0.1.5';
+        styleLink.href = '/luci-static/quickstart-mt5700/mt5700.css?v=0.1.6';
         styleLink.dataset.mt5700QuickstartStyle = '1';
         document.head.appendChild(styleLink);
       }
