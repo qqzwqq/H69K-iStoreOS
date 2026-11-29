@@ -50,3 +50,5 @@
 .mt5700-control-field input{width:76px}
 .mt5700-persist,.mt5700-save-day{min-width:92px}
 @media(max-width:420px){.mt5700-usage-controls{grid-template-columns:minmax(0,1fr)}.mt5700-control-field select{width:120px}.mt5700-control-field input{width:76px}.mt5700-persist,.mt5700-save-day{width:100%}}
+
+.mt5700-usage-caption{font-size:11px;font-weight:700;margin-top:12px;color:var(--mt-muted)}
