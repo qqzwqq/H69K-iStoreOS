@@ -64,8 +64,8 @@ jobs:
           sh rustup-init.sh -y --profile minimal --default-toolchain stable
           rm -f rustup-init.sh
 
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          source "$HOME/.cargo/env"
+          echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
+          export PATH="$CARGO_HOME/bin:$PATH"
 
           echo "===== Verify Rust installation ====="
           rustc --version
@@ -80,6 +80,9 @@ jobs:
           rustc --version
           cargo --version
           rustup target list --installed | grep -qx 'aarch64-unknown-linux-musl'
+          RUST_TARGET_LIBDIR="$(rustc --print target-libdir --target aarch64-unknown-linux-musl)"
+          test -d "$RUST_TARGET_LIBDIR" || { echo "::error::Rust ARM64 musl standard library is missing"; exit 1; }
+          echo "Rust target std verified: $RUST_TARGET_LIBDIR"
 
       - name: "06 - Clone official iStoreOS 25.12 source"
         shell: bash
@@ -676,8 +679,14 @@ jobs:
           export CARGO_HOME="$GITHUB_WORKSPACE/.cargo-home"
           # Pin MT5700 to the rustup toolchain installed by this workflow.
           # OpenWrt may prepend staging_dir/host/bin, whose rustc can lack target std.
-          export CARGO="$HOME/.cargo/bin/cargo"
-          export RUSTC="$HOME/.cargo/bin/rustc"
+          export PATH="$CARGO_HOME/bin:$PATH"
+          export CARGO="$CARGO_HOME/bin/cargo"
+          export RUSTC="$CARGO_HOME/bin/rustc"
+          rustup target add aarch64-unknown-linux-musl
+          RUST_TARGET_LIBDIR="$(rustc --print target-libdir --target aarch64-unknown-linux-musl)"
+          test -d "$RUST_TARGET_LIBDIR" || { echo "::error::Rust ARM64 musl standard library is missing: $RUST_TARGET_LIBDIR"; exit 1; }
+          echo "Using Rust toolchain: $(rustc --version) / $(cargo --version)"
+          echo "ARM64 musl Rust standard library: $RUST_TARGET_LIBDIR"
           export CCACHE_DIR="$GITHUB_WORKSPACE/.ccache"
           export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=aarch64-openwrt-linux-musl-gcc
           export CC_aarch64_unknown_linux_musl=aarch64-openwrt-linux-musl-gcc
