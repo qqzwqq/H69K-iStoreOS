@@ -1,33 +1,50 @@
-# QuickStart MT5700 首页接入插件
+# QuickStart MT5700 独立显示模块
 
 独立源码项目：`luci-app-quickstart-mt5700`
 
-目标是在 iStoreOS QuickStart 首页原有的「流量统计」卡片内部增加 MT5700 5G 信号信息，不新增独立首页卡片，也不替换原有流量统计。
+本插件在 iStoreOS QuickStart 首页注册一张独立的 MT5700 显示卡片，完整展示 MT5700 插件里的 5G 信号与流量统计信息。
 
-## 设计目标
+**重要：不修改、不嵌入、不替换官方 QuickStart「流量统计」卡片。** 官方卡片继续保持原样，本项目只新增自己的独立模块。
 
-- 保留原「流量统计」全部内容：实时上下行速率、本次用量、持久化清零、Down/Up/Total、连接时长、峰值速率、物理网卡 ATeth3、月度重置日。
-- 在同一卡片内增加可折叠的 5G 信号区：连接状态、信号强度、RSRP、RSRQ、SINR、SSB 0–7 波束质量、已测波束数和最强 SSB。
-- 前端显示刷新目标为 5 秒；SSB 读取遵循 MT5700 现有节流策略，不另起一套高频 AT 轮询。
-- 只读取现有 luci-app-mt5700 的数据/缓存，不控制拨号、不修改 WAN、不影响流量统计。
-- 适配桌面、手机和深色主题；无横向溢出。
-- MT5700 插件未安装、设备离线或数据暂不可用时，只隐藏/提示信号区，原流量统计照常工作。
+## 显示内容
 
-## 当前阶段
+### 信号显示
+- 5G/蜂窝网络状态与制式角标
+- 四格信号强度、RSRP、RSRQ、SINR
+- SSB 0–7 波束矩阵
+- 波束质量分级、实测数量、最强 SSB
 
-本目录先建立独立、可维护的源码工程骨架。**目前不是可安装的完整功能包**：QuickStart 0.17.1 的第三方卡片发现接口已确认存在，但它是否允许向内置「流量统计」卡片注入子区域仍需进一步核实。不能用新增独立卡片冒充本项目目标。
+### 流量显示
+- 实时下行与上行速率
+- Down / Up / Total 累计流量
+- 本次连接时长
+- 峰值下行 / 上行速率
+- 统计接口与每月自动清零日
+- 使用 MT5700 后端原生清零操作，包含持久化数据
 
-完成宿主扩展点确认后，再实现：
-1. QuickStart 内置流量卡片的受支持嵌入接口（若宿主没有接口，采用最小兼容补丁）。
-2. MT5700 只读数据适配层，优先复用现有 RPC/StateCache。
-3. 卡片内信号区 UI、折叠状态、5 秒显示刷新及 SSB 节流。
-4. 24.10/25.12 的独立 IPK/APK 构建与安装验证。
+## 数据与安全边界
 
-## 目录约定
+- 依赖已安装并正常运行的 `luci-app-mt5700`。
+- 使用 MT5700 现有 ubus RPC、状态缓存和常驻 UsageTracker。
+- 不直接访问串口，不启动独立 AT 后台任务，不改变拨号、WAN、路由或统计口径。
+- 页面每 5 秒刷新一次显示；SSB 按 15 秒节奏读取，并要求通过 MT5700 StateCache 共享缓存，避免与 MT5700 原页面重复发 AT。
+- 清零按钮只调用 MT5700 自带的 `usage_ctl reset`，不自行改写统计文件。
+- MT5700 不可用时，卡片显示错误状态，不影响官方 QuickStart 卡片。
 
-- `Makefile`：OpenWrt/iStoreOS 独立包构建定义。
-- `control`：包元数据。
-- `root/`：最终安装到固件根目录的文件。
-- `docs/`：接口调查、数据字段和测试记录。
+## QuickStart 兼容性
 
-修改源码时以本目录为唯一开发源；构建产物不回写覆盖源码。
+QuickStart 的 `quickstart-card-v1` 独立卡片 ABI 和 `/usr/share/quickstart/cards.d/` 注册目录已确认。插件通过 manifest 注册自己的卡片，使用宿主提供的 Vue runtime，不复制打包另一份 Vue。
+
+当前支持的目标版本为提供 `quickstart-card-v1` runtime 的 QuickStart 0.17.1 或更新兼容版本。
+
+## 目录结构
+
+- `root/usr/share/quickstart/cards.d/mt5700.json`：独立卡片注册清单。
+- `root/usr/lib/lua/luci/controller/quickstart_mt5700.lua`：只读数据与清零 API。
+- `root/www/luci-static/quickstart-mt5700/`：卡片 JS 和样式。
+- `Makefile` / `control`：OpenWrt/iStoreOS 包构建定义。
+- `docs/`：接口、缓存和验收记录。
+
+## 构建状态
+
+目前已经写入第一版卡片、注册清单、LuCI API 和样式；仍需完成 JS/Lua 静态检查、MT5700 SSB 缓存共享补丁、25.12 构建及设备实测。**在构建和设备验证通过前，不应视为可安装正式版本。**
