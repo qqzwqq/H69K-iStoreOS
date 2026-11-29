@@ -20,9 +20,10 @@
 
 | 显示字段 | MT5700 来源 |
 |---|---|
-| RSRP / RSRQ / SINR / 制式 / PCI | `mt5700.at` 的 `AT^MONSC`，必要时 `AT^HCSQ?` |
+| RSRP / RSRQ / SINR / 制式 / PCI | `mt5700.at` 的 `AT^MONSC`，缺值时才回退 `AT^HCSQ?` |
 | SSB 0–7 / 最强波束 / 实测数 | `mt5700.at` 的 `AT^NRSSBID?` |
 | 累计 Down / Up / 峰值 / 起始时间 | `mt5700.usage`，Rust UsageTracker |
+| 连接时长 | `mt5700.at` 的 `AT^DSFLOWQRY`，按原插件格式将首字段作为十六进制秒数 |
 | 实时速率 | `mt5700.netrate`，按两次 sysfs 计数器差计算 |
 | 清零 | `mt5700.usage_ctl`，动作 `reset` |
 
