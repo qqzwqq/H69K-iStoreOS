@@ -74,10 +74,10 @@ function snapshot()
 		hcsq = at(conn, "AT^HCSQ?")
 	end
 
-	local ssb = nil
-	if http.formvalue("ssb") == "1" then
-		ssb = at(conn, "AT^NRSSBID?")
-	end
+	-- Always include SSB in the snapshot. Some QuickStart host runtimes normalize
+	-- request URLs and drop query strings, so gating this RPC on ?ssb=1 can
+	-- silently leave the card with 0/8 beams. MT5700's StateCache handles reuse.
+	local ssb, ssb_err = at(conn, "AT^NRSSBID?")
 
 	conn:close()
 	return write_json({
@@ -90,7 +90,8 @@ function snapshot()
 			monsc = monsc,
 			hcsq = hcsq,
 			ssb = ssb
-		}
+		},
+		ssb_error = ssb_err
 	})
 end
 
