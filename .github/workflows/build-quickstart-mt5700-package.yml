@@ -1,0 +1,122 @@
+name: Build QuickStart MT5700 card package
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'luci-app-quickstart-mt5700-source/**'
+      - '.github/workflows/build-quickstart-mt5700-package.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: iStoreOS 25.12 · H69K ARM64
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout package source
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Install build and syntax-check dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang flex bison g++ gawk \
+            gettext git libncurses-dev libssl-dev python3-setuptools \
+            python3-pyelftools rsync unzip zlib1g-dev file wget curl lua5.1
+          node --version
+          luac5.1 -v
+
+      - name: Validate plugin source
+        run: |
+          set -eux
+          src="$GITHUB_WORKSPACE/luci-app-quickstart-mt5700-source"
+          test -s "$src/control"
+          test -s "$src/root/usr/share/quickstart/cards.d/mt5700.json"
+          test -s "$src/root/usr/lib/lua/luci/controller/quickstart_mt5700.lua"
+          test -s "$src/root/www/luci-static/quickstart-mt5700/mt5700.8d31a7f2.js"
+          python3 -m json.tool "$src/root/usr/share/quickstart/cards.d/mt5700.json" >/dev/null
+          node --check "$src/root/www/luci-static/quickstart-mt5700/mt5700.8d31a7f2.js"
+          luac5.1 -p "$src/root/usr/lib/lua/luci/controller/quickstart_mt5700.lua"
+
+      - name: Clone iStoreOS 25.12 source
+        run: |
+          git clone --depth=1 --branch istoreos-25.12 \
+            https://github.com/istoreos/istoreos.git openwrt
+
+      - name: Restore OpenWrt build cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            openwrt/dl
+            openwrt/build_dir/host
+            openwrt/build_dir/toolchain-*
+            openwrt/staging_dir/host
+            openwrt/staging_dir/toolchain-*
+          key: istoreos-25.12-rockchip-armv8-quickstart-mt5700-${{ runner.os }}-v1
+          restore-keys: |
+            istoreos-25.12-rockchip-armv8-quickstart-mt5700-${{ runner.os }}-
+
+      - name: Prepare package
+        run: |
+          set -eux
+          mkdir -p openwrt/package/luci-app-quickstart-mt5700
+          cp -a "$GITHUB_WORKSPACE/luci-app-quickstart-mt5700-source/." \
+            openwrt/package/luci-app-quickstart-mt5700/
+          grep -q 'PKG_VERSION:=0.1.0' \
+            openwrt/package/luci-app-quickstart-mt5700/Makefile
+
+      - name: Update feeds
+        working-directory: openwrt
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install luci-base luci-lua-runtime
+
+      - name: Configure H69K ARM64 package build
+        working-directory: openwrt
+        run: |
+          set -eux
+          cat > .config <<'EOF'
+          CONFIG_TARGET_rockchip=y
+          CONFIG_TARGET_rockchip_armv8=y
+          CONFIG_TARGET_ARCH_PACKAGES="aarch64_generic"
+          CONFIG_PACKAGE_luci-app-quickstart-mt5700=m
+          EOF
+          make defconfig
+          grep -E '^(CONFIG_TARGET_rockchip=y|CONFIG_TARGET_rockchip_armv8=y|CONFIG_TARGET_ARCH_PACKAGES="aarch64_generic")$' .config
+          grep -q '^CONFIG_PACKAGE_luci-app-quickstart-mt5700=m$' .config
+
+      - name: Build host tools
+        working-directory: openwrt
+        run: make tools/install -j"$(nproc)" V=s
+
+      - name: Build target toolchain
+        working-directory: openwrt
+        run: make toolchain/install -j"$(nproc)" V=s
+
+      - name: Compile package
+        working-directory: openwrt
+        run: |
+          make package/luci-app-quickstart-mt5700/clean
+          make package/luci-app-quickstart-mt5700/compile -j"$(nproc)" V=s
+
+      - name: Collect APK
+        run: |
+          mkdir -p artifacts/25.12
+          find openwrt/bin/packages -type f \
+            -name 'luci-app-quickstart-mt5700-*.apk' \
+            -exec cp -v {} artifacts/25.12/ \;
+          test -n "$(find artifacts/25.12 -type f -print -quit)"
+          (cd artifacts/25.12 && sha256sum * > SHA256SUMS)
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: luci-app-quickstart-mt5700-0.1.0-25.12-aarch64_generic
+          path: artifacts/25.12/*
+          if-no-files-found: error
+          retention-days: 7
