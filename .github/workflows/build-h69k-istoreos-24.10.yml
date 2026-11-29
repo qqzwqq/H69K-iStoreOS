@@ -67,11 +67,14 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          rustc --version
-          cargo --version
+          export PATH="$CARGO_HOME/bin:$PATH"
+          "$CARGO_HOME/bin/rustc" --version
+          "$CARGO_HOME/bin/cargo" --version
           rustup target list --installed \
             | grep -qx 'aarch64-unknown-linux-musl'
-          TARGET_LIBDIR="$("$HOME/.cargo/bin/rustc" --print target-libdir --target aarch64-unknown-linux-musl)"
+          test -x "$CARGO_HOME/bin/cargo"
+          test -x "$CARGO_HOME/bin/rustc"
+          TARGET_LIBDIR="$("$CARGO_HOME/bin/rustc" --print target-libdir --target aarch64-unknown-linux-musl)"
           test -d "$TARGET_LIBDIR"
           find "$TARGET_LIBDIR" -maxdepth 1 -name 'libcore-*.rlib' -print -quit | grep -q .
           echo "Verified ARM64 musl core library: $TARGET_LIBDIR"
@@ -647,8 +650,9 @@ jobs:
           export CARGO_HOME="$GITHUB_WORKSPACE/.cargo-home"
           # Pin MT5700 to the rustup toolchain installed by this workflow.
           # OpenWrt may prepend staging_dir/host/bin, whose rustc can lack target std.
-          export CARGO="$HOME/.cargo/bin/cargo"
-          export RUSTC="$HOME/.cargo/bin/rustc"
+          export PATH="$CARGO_HOME/bin:$PATH"
+          export CARGO="$CARGO_HOME/bin/cargo"
+          export RUSTC="$CARGO_HOME/bin/rustc"
           export CCACHE_DIR="$GITHUB_WORKSPACE/.ccache"
           export CCACHE_BASEDIR="$GITHUB_WORKSPACE/openwrt"
           export CCACHE_COMPRESS=1
