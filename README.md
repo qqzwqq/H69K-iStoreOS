@@ -77,6 +77,7 @@
 |---|---|
 | `luci-app-fan-h69k` | H69K 风扇控制与温度管理 |
 | `luci-app-mt5700` | MT5700 模组管理及相关功能 |
+| `luci-app-quickstart-mt5700` | QuickStart 首页独立显示 MT5700 5G 信号与流量统计 |
 | Docker / Dockerd | 容器运行环境与守护进程 |
 | `adguardhome` | AdGuard Home 核心程序 |
 | `luci-app-adguardhome` | AdGuard Home 管理界面 |
@@ -84,11 +85,15 @@
 | `kmod-hwmon-pwmfan` | PWM 风扇监控及相关驱动支持 |
 | `kmod-thermal` | 内核温控相关功能 |
 
-### QuickStart MT5700 首页接入插件
+### QuickStart MT5700 首页独立显示模块
 
 - 独立源码目录：`luci-app-quickstart-mt5700-source/`。
-- 目标是在 QuickStart 原有「流量统计」卡片内部显示 MT5700 5G 信号，不新增独立卡片。
-- 当前先建立源码工程骨架和集成方案文档；宿主注入接口确认、数据适配和 UI 实现完成前，不作为可用安装包发布。
+- 以 QuickStart `quickstart-card-v1` ABI 注册独立卡片，显示 MT5700 5G 信号、RSRP/RSRQ/SINR、SSB 0–7 波束、实时流量、累计流量、清零、连接时长和峰值速率。
+- **不修改、不嵌入、不替换官方 QuickStart「流量统计」卡片**；官方卡片保持原样。
+- 独立构建工作流：`.github/workflows/build-quickstart-mt5700-package.yml`，目标为 H69K 的 iStoreOS 25.12 / aarch64_generic。
+- 为避免 SSB 重复 AT 读取，MT5700 fork 已加入 `AT^NRSSBID?` 的 15 秒 StateCache 规则；需同时构建并安装更新后的 MT5700 包。
+- 当前处于首版实现与构建验证阶段，尚未确认设备实测通过。
+
 
 ### 插件集成方式
 
