@@ -1,5 +1,5 @@
 Package: luci-app-quickstart-mt5700
-Version: 0.1.5-1
+Version: 0.1.6-1
 Depends: libc, luci-base, luci-lua-runtime
 Section: luci
 Architecture: all
