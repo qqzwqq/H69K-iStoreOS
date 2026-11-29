@@ -53,7 +53,7 @@ function snapshot()
 	local hcsq = nil
 	local has_nr_metrics = false
 	if monsc and type(monsc.data) == "string" then
-		local nr_line = monsc.data:match("%^MONSC:%s*NR,([^\\r\\n]+)")
+		local nr_line = monsc.data:match("%^MONSC:%s*NR,([^\r\n]+)")
 		if nr_line then
 			local fields = {}
 			for value in (nr_line .. ","):gmatch("(.-),") do fields[#fields + 1] = value end
