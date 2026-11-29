@@ -142,10 +142,21 @@ jobs:
           ./scripts/feeds update -a
 
           # Pin the exact canonical feed revisions used by official QuickStart 0.17.1-rc20261028-r2.
-          git -C feeds/nas_packages checkout --detach 7fd4f8d5a968971d23fdcc358a21b2cba59382ef
-          git -C feeds/nas_luci checkout --detach a5b59a923c314619a8b87676121dd3dba1e7b69c
-          test "$(git -C feeds/nas_packages rev-parse HEAD)" = "7fd4f8d5a968971d23fdcc358a21b2cba59382ef"
-          test "$(git -C feeds/nas_luci rev-parse HEAD)" = "a5b59a923c314619a8b87676121dd3dba1e7b69c"
+          # feeds update may create shallow clones at the current branch tip. Fetch each
+          # pinned commit explicitly so its commit AND tree objects are present before checkout.
+          NAS_PACKAGES_REV="7fd4f8d5a968971d23fdcc358a21b2cba59382ef"
+          NAS_LUCI_REV="a5b59a923c314619a8b87676121dd3dba1e7b69c"
+
+          git -C feeds/nas_packages fetch --no-tags --depth=1 origin "$NAS_PACKAGES_REV"
+          git -C feeds/nas_luci fetch --no-tags --depth=1 origin "$NAS_LUCI_REV"
+
+          git -C feeds/nas_packages cat-file -e "$NAS_PACKAGES_REV^{tree}"
+          git -C feeds/nas_luci cat-file -e "$NAS_LUCI_REV^{tree}"
+
+          git -C feeds/nas_packages checkout --detach "$NAS_PACKAGES_REV"
+          git -C feeds/nas_luci checkout --detach "$NAS_LUCI_REV"
+          test "$(git -C feeds/nas_packages rev-parse HEAD)" = "$NAS_PACKAGES_REV"
+          test "$(git -C feeds/nas_luci rev-parse HEAD)" = "$NAS_LUCI_REV"
 
           ./scripts/feeds install -a
           ./scripts/feeds install -p nas_packages quickstart
