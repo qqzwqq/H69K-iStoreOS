@@ -1,7 +1,7 @@
 Package: luci-app-quickstart-mt5700
-Version: 0.1.0-1
-Depends: libc, luci-base
+Version: 0.1.0-2
+Depends: libc, luci-base, luci-lua-runtime, quickstart, luci-app-quickstart, luci-app-mt5700
 Section: luci
 Architecture: all
 Maintainer: H69K Community
-Description: Embed read-only MT5700 5G signal telemetry into the existing iStoreOS QuickStart traffic statistics card
+Description: Independent QuickStart homepage card for MT5700 5G signal and traffic statistics
