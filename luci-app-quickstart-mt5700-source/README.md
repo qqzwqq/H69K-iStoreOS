@@ -28,7 +28,7 @@
 - 依赖已安装并正常运行的 `luci-app-mt5700`。
 - 使用 MT5700 现有 ubus RPC、状态缓存和常驻 UsageTracker。
 - 不直接访问串口，不启动独立 AT 后台任务，不改变拨号、WAN、路由或统计口径。
-- 页面每 5 秒刷新一次显示；SSB 按 15 秒节奏读取，并通过 MT5700 StateCache 共享缓存，避免重复发 AT。
+- 页面每 5 秒刷新一次显示；SSB 随快照一并请求，不依赖 QuickStart 请求 URL 的查询参数；底层复用 MT5700 StateCache，避免重复发 AT。
 - 实时速率通过 MT5700 `netrate` RPC 读取，与后台 `UsageTracker` 使用完全相同的 `netdev / modem` 来源；来源切换后下一轮刷新自动跟随。
 - 不再单独发起 `AT^DSFLOWQRY` 读取连接时长，累计时长改用官方 UsageTracker 返回的 `start_ts / now_ts`，减少重复 AT 请求。
 - 清零按钮只调用 MT5700 自带的 `usage_ctl reset`，不自行改写统计文件。
@@ -50,4 +50,4 @@ QuickStart 的 `quickstart-card-v1` 独立卡片 ABI 和 `/usr/share/quickstart/
 
 ## 构建状态
 
-目前已写入0.1.5 版独立卡片、注册清单、LuCI API、样式和 25.12 ARM64 构建工作流；MT5700 fork 也已加入 SSB 15 秒共享缓存规则（提交 `1095f7da`，包发布号 r2）。接下来仍需通过 Actions 的 JS/Lua 静态检查和 APK 构建，并在 H69K 上验证卡片注册、信号数据、清零及流量统计。**在构建和设备验证通过前，不应视为可安装正式版本。**
+目前已写入0.1.6 版独立卡片、注册清单、LuCI API、样式和 25.12 ARM64 构建工作流；MT5700 fork 也已加入 SSB 15 秒共享缓存规则（提交 `1095f7da`，包发布号 r2）。接下来仍需通过 Actions 的 JS/Lua 静态检查和 APK 构建，并在 H69K 上验证卡片注册、信号数据、清零及流量统计。**在构建和设备验证通过前，不应视为可安装正式版本。**
