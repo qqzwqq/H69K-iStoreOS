@@ -42,9 +42,9 @@ jobs:
           test -s "$src/control"
           test -s "$src/root/usr/share/quickstart/cards.d/mt5700.json"
           test -s "$src/root/usr/lib/lua/luci/controller/quickstart_mt5700.lua"
-          test -s "$src/root/www/luci-static/quickstart-mt5700/mt5700.8d31a7f2.js"
+          test -s "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b13cafe.js"
           python3 -m json.tool "$src/root/usr/share/quickstart/cards.d/mt5700.json" >/dev/null
-          node --check "$src/root/www/luci-static/quickstart-mt5700/mt5700.8d31a7f2.js"
+          node --check "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b13cafe.js"
           luac5.1 -p "$src/root/usr/lib/lua/luci/controller/quickstart_mt5700.lua"
 
       - name: Clone iStoreOS 25.12 source
