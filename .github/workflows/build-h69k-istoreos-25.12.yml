@@ -429,6 +429,85 @@ jobs:
             exit 1
           fi
           echo "H69K rootfs capacity check passed (1024 MiB)."
+          echo "===== Verify broad Wi-Fi driver and firmware coverage ====="
+          for package in \
+            kmod-ath \
+            kmod-ath5k \
+            kmod-ath9k \
+            kmod-ath9k-htc \
+            kmod-ath10k \
+            kmod-ath11k \
+            kmod-ath11k-pci \
+            kmod-ath12k \
+            kmod-carl9170 \
+            kmod-b43 \
+            kmod-brcmsmac \
+            kmod-brcmfmac \
+            kmod-brcmutil \
+            kmod-iwlwifi \
+            kmod-mwl8k \
+            kmod-mwifiex-pcie \
+            kmod-mwifiex-sdio \
+            kmod-rt61-pci \
+            kmod-rt73-usb \
+            kmod-rt2800-usb \
+            kmod-rt2800-pci \
+            kmod-rtl8xxxu \
+            kmod-rtlwifi \
+            kmod-rtlwifi-usb \
+            kmod-rtl8192cu \
+            kmod-rtl8192ce \
+            kmod-rtl8192de \
+            kmod-rtl8192du \
+            kmod-rtl8192se \
+            kmod-rtl8723be \
+            kmod-rtl8723bs \
+            kmod-rtl8821ae \
+            kmod-rtw88-8821au \
+            kmod-rtw88-8812au \
+            kmod-rtw88-8821cu \
+            kmod-rtw88-8822bu \
+            kmod-rtw89-8851be \
+            kmod-rtw89-8852ae \
+            kmod-rtw89-8852be \
+            kmod-rtw89-8852ce \
+            kmod-rtw89-8922ae \
+            kmod-mt7601u \
+            kmod-mt76x0u \
+            kmod-mt76x2u \
+            kmod-mt7663u \
+            kmod-mt7921u \
+            kmod-mt7921e \
+            kmod-mt7925u \
+            kmod-mt7925e \
+            kmod-mt7915e \
+            kmod-mt7996e \
+            ath10k-firmware-qca6174 \
+            ath10k-firmware-qca9377 \
+            ath10k-firmware-qca988x \
+            ath10k-firmware-qca99x0 \
+            ath11k-firmware-wcn6750 \
+            ath11k-firmware-wcn6855 \
+            iwlwifi-firmware-iwl7260 \
+            iwlwifi-firmware-iwl7265 \
+            iwlwifi-firmware-iwl8265 \
+            iwlwifi-firmware-iwl9260 \
+            iwlwifi-firmware-ax200 \
+            iwlwifi-firmware-ax201 \
+            iwlwifi-firmware-ax210 \
+            iwlwifi-firmware-ax211 \
+            iwlwifi-firmware-ax411 \
+            iwlwifi-firmware-be200 \
+            mt7915-firmware \
+            mt7922-firmware \
+            mt7925-firmware \
+            mt7990-firmware \
+            mt7992-firmware \
+            mt7996-firmware;
+            check_config "CONFIG_PACKAGE_${package}"
+          done
+          echo "Wi-Fi driver/firmware configuration checks passed."
+
           echo "H69K 25.12 configuration checks passed."
 
       - name: "16 - Download build sources"
