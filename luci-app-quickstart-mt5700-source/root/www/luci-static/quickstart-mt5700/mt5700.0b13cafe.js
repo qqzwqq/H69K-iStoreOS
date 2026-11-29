@@ -43,12 +43,12 @@ function parseSignal(signal) {
   let beams = Array(8).fill(null), ssbPci = null;
   if (ssbLine) {
     const p = ssbLine.split(',').map(v => v.trim());
-    if (p.length >= 23) {
+    if (p.length >= 22) {
       ssbPci = numberOrNull(p[2]);
       for (let i = 0; i < 8; i++) {
         const id = numberOrNull(p[6 + i * 2]);
         const value = numberOrNull(p[7 + i * 2]);
-        if (id !== null && id >= 0 && id <= 7 && id !== 255 && value !== 32767)
+        if (id !== null && id >= 0 && id <= 7 && id !== 255 && value !== null && value !== 32767 && value !== 255)
           beams[id] = value;
       }
     }
@@ -163,7 +163,7 @@ const Card = defineComponent({
       if (!document.querySelector('link[data-mt5700-quickstart-style]')) {
         styleLink = document.createElement('link');
         styleLink.rel = 'stylesheet';
-        styleLink.href = '/luci-static/quickstart-mt5700/mt5700.css?v=0.1.4';
+        styleLink.href = '/luci-static/quickstart-mt5700/mt5700.css?v=0.1.5';
         styleLink.dataset.mt5700QuickstartStyle = '1';
         document.head.appendChild(styleLink);
       }
