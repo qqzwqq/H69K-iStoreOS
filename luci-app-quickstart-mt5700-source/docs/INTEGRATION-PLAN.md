@@ -29,9 +29,9 @@
 ## AT 查询与节流
 
 - `AT^MONSC`、`AT^HFREQINFO?`、`AT^HCSQ?` 已在 MT5700 StateCache 白名单中。
-- 当前上游 `AT^NRSSBID?` 尚未进入 StateCache；仅靠前端 15 秒定时器不能保证与 MT5700 状态页共享缓存。
-- 下一步需在 MT5700 fork 的 `state_cfg.rs` 为 `AT^NRSSBID?` 增加 15 秒刷新规则，设置 freshness/active 窗口，并同步更新缓存规则数量单测。
-- 不能让 QuickStart 自己启动常驻 AT 轮询；卡片只在显示刷新时读取已有缓存。
+- 已在用户维护的 `qqzwqq/luci-app-mt5700` fork 中为 `AT^NRSSBID?` 增加 15 秒 StateCache 规则（interval=15s、freshness=2、active=2），并更新缓存规则数量与节流单测；提交 `1095f7da`。
+- MT5700 包 `PKG_RELEASE` 已提升为 r2；需构建并安装包含该缓存补丁的 MT5700 更新包，才能让卡片与原状态页共享 SSB 缓存。
+- QuickStart 卡片每 5 秒读取界面数据，SSB 每 15 秒读取一次；不启动自己的常驻 AT 轮询。
 
 ## 验收条件
 
