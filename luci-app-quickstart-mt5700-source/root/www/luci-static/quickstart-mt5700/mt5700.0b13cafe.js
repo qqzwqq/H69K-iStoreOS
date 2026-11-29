@@ -247,6 +247,7 @@ const Card = defineComponent({
             el('div', 'mt5700-rate down', [el('small', '', '实时下行'), el('strong', '', fmtRate(down.value))]),
             el('div', 'mt5700-rate up', [el('small', '', '实时上行'), el('strong', '', fmtRate(up.value))])
           ]),
+          el('div', 'mt5700-usage-caption', '本次使用量'),
           el('div', 'mt5700-usage-grid', [
             metric('Down', fmtBytes(u.total_rx || 0)), metric('Up', fmtBytes(u.total_tx || 0)), metric('Total', fmtBytes((u.total_rx || 0) + (u.total_tx || 0)))
           ]),
