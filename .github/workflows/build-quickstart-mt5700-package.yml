@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: quickstart-mt5700-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: iStoreOS 25.12 · H69K ARM64
