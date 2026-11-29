@@ -161,7 +161,7 @@ const Card = defineComponent({
       if (!document.querySelector('link[data-mt5700-quickstart-style]')) {
         styleLink = document.createElement('link');
         styleLink.rel = 'stylesheet';
-        styleLink.href = '/luci-static/quickstart-mt5700/mt5700.css?v=0.1.7';
+        styleLink.href = '/luci-static/quickstart-mt5700/mt5700.css?v=0.1.8';
         styleLink.dataset.mt5700QuickstartStyle = '1';
         document.head.appendChild(styleLink);
       }
@@ -186,7 +186,7 @@ const Card = defineComponent({
       }
       return el('section', 'mt5700-card', [
         el('header', 'mt5700-head', [
-          el('div', 'mt5700-head-title', [el('span', 'mt5700-mark', '5G'), el('div', '', [el('strong', '', 'MT5700 网络状态'), el('small', '', '5G 信号 · 实时 · ' + sourceLabel.value)])]),
+          el('div', 'mt5700-head-title', [el('span', 'mt5700-mark', '5G'), el('div', '', [h('a', { class: 'mt5700-title-link', href: '/cgi-bin/luci/admin/modem/5g/status' }, 'MT5700 网络状态'), el('small', '', '5G 信号 · 实时 · ' + sourceLabel.value)])]),
           el('span', s.connected ? 'mt5700-pill online' : 'mt5700-pill', s.connected ? '已连接' : (s.rat || '未驻网'))
         ]),
         el('section', 'mt5700-signal', [
