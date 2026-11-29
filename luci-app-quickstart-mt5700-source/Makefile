@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-quickstart-mt5700
-PKG_VERSION:=0.1.3
+PKG_VERSION:=0.1.4
 PKG_RELEASE:=1
 
 PKG_LICENSE:=GPL-2.0
@@ -19,8 +19,8 @@ define Package/luci-app-quickstart-mt5700
 endef
 
 define Package/luci-app-quickstart-mt5700/description
- Independent QuickStart homepage card showing MT5700 signal, SSB beams,
- live traffic, cumulative usage, reset, connection duration and peak rates.
+ Independent QuickStart card mirroring MT5700 shared signal and traffic statistics,
+ including selected source, live rates, usage, duration, peaks and reset.
  Does not modify the official QuickStart traffic card.
 endef
 
