@@ -18,7 +18,7 @@
 .mt5700-bars{display:flex;align-items:flex-end;gap:3px;height:28px;padding:0 5px}
 .mt5700-bars i{display:block;width:5px;border-radius:3px;background:var(--border-color,#cbd5e1);height:25%}
 .mt5700-bars i:nth-child(2){height:48%}.mt5700-bars i:nth-child(3){height:72%}.mt5700-bars i:nth-child(4){height:100%}
-.mt5700-bars i.active{background:#10b981}
+.mt5700-bars i.active{background:var(--beam-color,#10b981)}
 .mt5700-submetrics,.mt5700-usage-grid,.mt5700-live-rates,.mt5700-summary-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
 .mt5700-metric{min-width:0;border-radius:9px;padding:9px;background:rgba(148,163,184,.08);display:flex;flex-direction:column;gap:5px}
 .mt5700-metric small,.mt5700-rate small{font-size:10px;color:var(--mt-muted)}
