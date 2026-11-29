@@ -51,7 +51,20 @@ function snapshot()
 	local monsc = at(conn, "AT^MONSC")
 	local hfreq = at(conn, "AT^HFREQINFO?")
 	local hcsq = nil
-	if not (monsc and type(monsc.data) == "string" and monsc.data:find("%^MONSC:%s*NR")) then
+	local has_nr_metrics = false
+	if monsc and type(monsc.data) == "string" then
+		local nr_line = monsc.data:match("%^MONSC:%s*NR,([^\\r\\n]+)")
+		if nr_line then
+			local fields = {}
+			for value in (nr_line .. ","):gmatch("(.-),") do fields[#fields + 1] = value end
+			local rsrp = tonumber(fields[8] or "")
+			local rsrq = tonumber(fields[9] or "")
+			local sinr = tonumber(fields[10] or "")
+			has_nr_metrics = rsrp ~= nil and rsrq ~= nil and sinr ~= nil
+				and rsrp ~= -1256 and rsrq ~= -348 and sinr ~= -188
+		end
+	end
+	if not has_nr_metrics then
 		hcsq = at(conn, "AT^HCSQ?")
 	end
 	local flow = at(conn, "AT^DSFLOWQRY")
