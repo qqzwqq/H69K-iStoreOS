@@ -105,7 +105,13 @@ const Card = defineComponent({
     let timer = null, alive = true, requestBusy = false;
     const signal = computed(() => parseSignal(data.value.signal || {}));
     const usage = computed(() => data.value.usage || {});
-    const elapsed = computed(() => usage.value.start_ts ? Math.max(0, usage.value.now_ts - usage.value.start_ts) : 0);
+    const connectionDuration = computed(() => {
+      const raw = data.value.signal && data.value.signal.flow && data.value.signal.flow.success
+        ? lineValue(data.value.signal.flow.data, 'DSFLOWQRY') : null;
+      if (!raw) return '—';
+      const seconds = parseInt(raw.split(',')[0].trim(), 16);
+      return Number.isFinite(seconds) && seconds >= 0 ? fmtDuration(seconds) : '—';
+    });
 
     async function refresh() {
       if (requestBusy || !alive) return;
@@ -213,11 +219,11 @@ const Card = defineComponent({
             metric('Down', fmtBytes(u.total_rx || 0)), metric('Up', fmtBytes(u.total_tx || 0)), metric('Total', fmtBytes((u.total_rx || 0) + (u.total_tx || 0)))
           ]),
           el('div', 'mt5700-traffic-foot', [
-            el('span', '', '连接时长 ' + fmtDuration(elapsed.value)),
+            el('span', '', '连接时长 ' + connectionDuration.value),
             el('span', '', '峰值 ↓ ' + fmtRate(u.peak_rx || 0)),
             el('span', '', '峰值 ↑ ' + fmtRate(u.peak_tx || 0))
           ]),
-          el('div', 'mt5700-device', '统计接口：' + (u.device || (data.value.rate && data.value.rate.device) || '等待识别') + ' · 每月 ' + (u.reset_day || 1) + ' 日自动清零')
+          el('div', 'mt5700-device', '统计接口：' + (u.device || (data.value.rate && data.value.rate.device) || '等待识别') + ' · ' + (u.source === 'modem' ? '模组 AT' : '物理网卡') + ' · 每月 ' + (u.reset_day || 1) + ' 日自动清零 · 持久化' + (u.persist ? '已开启' : '未开启'))
         ]),
         error.value ? el('div', 'mt5700-error', error.value) : null
       ]);
