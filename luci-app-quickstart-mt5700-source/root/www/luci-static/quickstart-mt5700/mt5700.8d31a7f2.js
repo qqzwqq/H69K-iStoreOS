@@ -17,9 +17,9 @@ function parseSignal(signal) {
     rat = p[0] || '';
     if (rat === 'NR') {
       pci = p[6] || null;
-      rsrp = finite(p[8]);
-      rsrq = finite(p[9]);
-      sinr = finite(p[10]);
+      rsrp = validMeasure(p[8], -1256);
+      rsrq = validMeasure(p[9], -348);
+      sinr = validMeasure(p[10], -188);
     } else if (rat === 'LTE') {
       pci = p[5] || null;
       rsrp = finite(p[7]);
@@ -56,13 +56,15 @@ function parseSignal(signal) {
   return { rat, connected: rat === 'NR' || rat === 'LTE', rsrp, rsrq, sinr, pci, beams, ssbPci };
 }
 function finite(v) { const n = Number(v); return Number.isFinite(n) ? n : null; }
+function validMeasure(v, invalid) { const n = finite(v); return n === null || n === invalid ? null : n; }
 function numberOrNull(v) { if (v == null || String(v).trim() === '') return null; const n = Number(v); return Number.isFinite(n) ? n : null; }
 function decodeHcsq(v, kind) {
   const n = numberOrNull(v);
   if (n === null || n === 255) return null;
-  if (kind === 'rsrp') return Number((-140 + n * 0.5).toFixed(1));
-  if (kind === 'rsrq') return Number((-20 + n * 0.25).toFixed(1));
-  return Number((-23 + n * 0.25).toFixed(1));
+  if (kind === 'rsrp') return n === 0 ? -140 : (n >= 97 ? -44 : -140 + n);
+  if (kind === 'rsrq') return n === 0 ? -19.5 : (n >= 34 ? -3 : -19.5 + n * 0.5);
+  const value = n === 0 ? -20 : (n >= 251 ? 30 : -20 + n * 0.2);
+  return Math.round(Math.min(30, Math.max(-20, value)) * 10) / 10;
 }
 function tier(v) {
   if (v === null) return { label: '无信号', color: 'var(--mt-muted)' };
@@ -98,8 +100,8 @@ const Card = defineComponent({
   props: { context: { type: Object, required: true } },
   setup(props) {
     const data = ref({ usage: null, rate: null, signal: null });
-    const rateState = ref(null), down = ref(0), up = ref(0), expanded = ref(true);
-    const busy = ref(false), error = ref(''), lastSignal = ref(0), lastSsb = ref(0);
+    const rateState = ref(null), down = ref(0), up = ref(0);
+    const busy = ref(false), error = ref(''), lastSsb = ref(0);
     let timer = null, alive = true, requestBusy = false;
     const signal = computed(() => parseSignal(data.value.signal || {}));
     const usage = computed(() => data.value.usage || {});
@@ -114,7 +116,9 @@ const Card = defineComponent({
         const result = await props.context.request('/snapshot' + (includeSsb ? '?ssb=1' : ''));
         if (!alive) return;
         data.value.usage = result.usage || data.value.usage;
-        data.value.signal = Object.assign({}, data.value.signal || {}, result.signal || {});
+        const signalPatch = Object.assign({}, result.signal || {});
+        if (!signalPatch.ssb) delete signalPatch.ssb;
+        data.value.signal = Object.assign({}, data.value.signal || {}, signalPatch);
         if (result.signal && result.signal.ssb) lastSsb = now;
         if (result.rate && result.rate.success) {
           const r = result.rate, prev = rateState.value;
@@ -148,8 +152,18 @@ const Card = defineComponent({
       } catch (e) { error.value = e.message || '清零失败'; }
       finally { busy.value = false; }
     }
-    onMounted(() => { refresh(); timer = setInterval(refresh, 5000); });
-    onUnmounted(() => { alive = false; if (timer) clearInterval(timer); });
+    let styleLink = null;
+    onMounted(() => {
+      if (!document.querySelector('link[data-mt5700-quickstart-style]')) {
+        styleLink = document.createElement('link');
+        styleLink.rel = 'stylesheet';
+        styleLink.href = '/luci-static/quickstart-mt5700/mt5700.css';
+        styleLink.dataset.mt5700QuickstartStyle = '1';
+        document.head.appendChild(styleLink);
+      }
+      refresh(); timer = setInterval(refresh, 5000);
+    });
+    onUnmounted(() => { alive = false; if (timer) clearInterval(timer); if (styleLink) styleLink.remove(); });
     return () => {
       const s = signal.value, u = usage.value, sig = tier(s.rsrp);
       const bars = signalBars(s.rsrp);
@@ -180,12 +194,12 @@ const Card = defineComponent({
           el('div', 'mt5700-submetrics', [
             metric('RSRP', s.rsrp, 'dBm'), metric('RSRQ', s.rsrq, 'dB'), metric('SINR', s.sinr, 'dB')
           ]),
-          el('div', 'mt5700-ssb-head', [el('strong', '', 'SSB 波束电平'), el('span', '', '实测 ' + measured + '/8 · 最强 SSB ' + (best.index < 0 ? '—' : best.index))]),
+          el('div', 'mt5700-ssb-head', [el('strong', '', 'SSB 波束电平'), el('span', '', 'PCI ' + (s.ssbPci == null ? (s.pci || '—') : s.ssbPci) + ' · 实测 ' + measured + '/8 · 最强 SSB ' + (best.index < 0 ? '—' : best.index))]),
           h('div', { class: 'mt5700-ssb-grid' }, ssbValues.map((v, i) => {
             const t = tier(v);
             return el('div', 'mt5700-ssb-cell', [
               el('div', 'mt5700-ssb-top', [el('span', '', 'SSB ' + i), el('strong', '', v === null ? '—' : v + ' dBm')]),
-              el('div', 'mt5700-ssb-bottom', [el('i', '', ''), el('span', '', t.label)]
+              el('div', 'mt5700-ssb-bottom', [el('i', '', ''), el('span', '', t.label)])
             ], { style: { '--beam-color': t.color } });
           }))
         ]),
