@@ -1,6 +1,6 @@
 # QuickStart MT5700 独立显示模块
 
-独立源码项目：`luci-app-quickstart-mt5700`
+独立源码项目：`luci-app-quickstart-mt5700`\n\n当前版本：`0.1.7`。
 
 本插件在 iStoreOS QuickStart 首页注册一张独立的 MT5700 显示卡片，完整展示 MT5700 插件里的 5G 信号与流量统计信息。
 
@@ -36,7 +36,7 @@
 
 ## QuickStart 兼容性
 
-QuickStart 的 `quickstart-card-v1` 独立卡片 ABI 和 `/usr/share/quickstart/cards.d/` 注册目录已确认。插件通过 manifest 注册自己的卡片，使用宿主提供的 Vue runtime，不复制打包另一份 Vue。
+QuickStart 的 `quickstart-card-v1` 独立卡片 ABI 和 `/usr/share/quickstart/cards.d/` 注册目录已确认。插件通过 manifest 注册自己的卡片，使用宿主提供的 Vue runtime，不复制打包另一份 Vue。\n\n### 首页尺寸与高度\n\n- 标准模式最小宽度调整为 260px，避免首页多列布局被 300px 的旧限制卡住；最小高度保持 360px，确保完整信号矩阵和流量统计不被挤压。\n- 紧凑模式保持 240×150px，可在首页紧凑/堆叠布局中使用。\n- 卡片根容器跟随首页分配的高度（`height: 100%`），允许首页布局调整行高时卡片背景和内容容器同步拉伸。\n- 实际宽度、行高和卡片位置仍由 QuickStart 首页布局编辑器管理；插件声明最小尺寸，不绕过宿主布局或自行保存另一份布局配置。
 
 当前支持的目标版本为提供 `quickstart-card-v1` runtime 的 QuickStart 0.17.1 或更新兼容版本。
 
