@@ -684,7 +684,11 @@ jobs:
           # OpenWrt may prepend staging_dir/host/bin, whose rustc can lack target std.
           export PATH="$CARGO_HOME/bin:$PATH"
           export CARGO="$CARGO_HOME/bin/cargo"
-          export RUSTC="$CARGO_HOME/bin/rustc"
+          export RUSTC="$(rustup which rustc)"
+          test -x "$RUSTC"
+          echo "Using real rustc binary: $RUSTC"
+          "$RUSTC" --version
+          "$RUSTC" --print target-libdir --target aarch64-unknown-linux-musl
           rustup target add aarch64-unknown-linux-musl
           RUST_TARGET_LIBDIR="$(rustc --print target-libdir --target aarch64-unknown-linux-musl)"
           test -d "$RUST_TARGET_LIBDIR" || { echo "::error::Rust ARM64 musl standard library is missing: $RUST_TARGET_LIBDIR"; exit 1; }
