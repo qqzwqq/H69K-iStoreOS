@@ -690,9 +690,13 @@ jobs:
           "$RUSTC" --version
           "$RUSTC" --print target-libdir --target aarch64-unknown-linux-musl
           rustup target add aarch64-unknown-linux-musl
-          RUST_TARGET_LIBDIR="$(rustc --print target-libdir --target aarch64-unknown-linux-musl)"
+          RUST_TARGET_LIBDIR="$("$RUSTC" --print target-libdir --target aarch64-unknown-linux-musl)"
           test -d "$RUST_TARGET_LIBDIR" || { echo "::error::Rust ARM64 musl standard library is missing: $RUST_TARGET_LIBDIR"; exit 1; }
-          echo "Using Rust toolchain: $(rustc --version) / $(cargo --version)"
+          find "$RUST_TARGET_LIBDIR" -maxdepth 1 -name 'libcore-*.rlib' -print -quit | grep -q . || {
+            echo "::error::The selected rustc binary cannot see the ARM64 musl core library: $RUST_TARGET_LIBDIR"
+            exit 1
+          }
+          echo "Using Rust toolchain: $("$RUSTC" --version) / $("$CARGO" --version)"
           echo "ARM64 musl Rust standard library: $RUST_TARGET_LIBDIR"
           export CCACHE_DIR="$GITHUB_WORKSPACE/.ccache"
           export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=aarch64-openwrt-linux-musl-gcc
