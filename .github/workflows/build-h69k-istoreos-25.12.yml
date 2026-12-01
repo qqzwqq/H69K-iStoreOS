@@ -259,7 +259,7 @@ jobs:
           # Use the canonical, versioned fan package source from the customization
           # repository main branch. Pin the source commit so firmware builds are reproducible.
           FAN_REPO="$RUNNER_TEMP/h69k-fan-source"
-          FAN_SOURCE_REV="c62bfddaad58eb3f6b53d250c78cbdae1bbe6d15"
+          FAN_SOURCE_REV="3b4eeb282c054c81bcbb33197ab378d4655d764e"
           rm -rf "$FAN_REPO" package/luci-app-fan-h69k
           git init "$FAN_REPO"
           git -C "$FAN_REPO" remote add origin https://github.com/qqzwqq/H69K-iStoreOS.git
