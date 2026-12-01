@@ -355,7 +355,7 @@ end
 
 -- ============ 页面 ============
 
-local m = Map("hinlinkfan", "调温大师", status_card())
+local m = Map("hinlinkfan", "风扇调节", status_card())
 
 -- 独立样式：不依赖第三方前端库，兼容 LuCI 经典 CBI 页面与暗色主题。
 m.description = [[
@@ -733,7 +733,7 @@ o.default = "kernel"
 o:value("kernel", "内核温控（推荐）",
 	"完全交给设备树 cooling-maps：45°C 起转、55/65/75°C 逐档加速，内核自己带 4°C 回差")
 o:value("manual", "自定义曲线",
-		"由调温大师守护进程按下面的曲线调速，关闭时会自动交还内核温控")
+		"由风扇调节守护进程按下面的曲线调速，关闭时会自动交还内核温控")
 o:value("full", "全速运转",
 	"风扇 255/255 常转，适合长时间压测或大文件传输")
 o:value("off", "强制停转（谨慎）",
