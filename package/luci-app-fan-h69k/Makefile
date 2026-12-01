@@ -13,7 +13,7 @@ define Package/luci-app-fan-h69k
   SECTION:=luci
   CATEGORY:=LuCI
   SUBMENU:=3. Applications
-  TITLE:=HINLINK OPC-H69K Fan Adjustment
+  TITLE:=HINLINK OPC-H69K 风扇调节
   # This is an architecture-independent LuCI application. The H69K firmware
   # already provides kmod-hwmon-pwmfan; do not pull a target-specific kernel
   # module into this standalone package build (kernel ABI depends on target).
