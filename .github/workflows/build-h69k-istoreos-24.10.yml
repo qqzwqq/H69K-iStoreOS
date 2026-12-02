@@ -700,6 +700,76 @@ jobs:
 
           echo "===== Build completed ====="
 
+      # 24.10 - Disable the upstream kmods feed when its ABI is not guaranteed to match this custom kernel.
+      - name: "24.10 - Prevent mismatched upstream kmods feed"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          mapfile -t ROOTFS_DIRS < <(
+            find openwrt/build_dir -type d -path '*/root-rockchip' -print
+          )
+          if [ "${#ROOTFS_DIRS[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one generated root-rockchip filesystem; found ${#ROOTFS_DIRS[@]}."
+            printf '%s\\n' "${ROOTFS_DIRS[@]}"
+            exit 1
+          fi
+          ROOTFS="${ROOTFS_DIRS[0]}"
+          echo "Firmware root filesystem: $ROOTFS"
+
+          python3 - "$ROOTFS/etc" <<'PY'
+          from pathlib import Path
+          import sys
+
+          etc = Path(sys.argv[1])
+          changed = []
+          for path in etc.rglob("*"):
+              if not path.is_file():
+                  continue
+              try:
+                  content = path.read_text()
+              except (UnicodeDecodeError, OSError):
+                  continue
+
+              lines = content.splitlines(keepends=True)
+              output = []
+              file_changed = False
+              for line in lines:
+                  stripped = line.lstrip()
+                  if "/kmods/" in line and stripped and not stripped.startswith("#"):
+                      indent = line[:len(line) - len(stripped)]
+                      output.append(indent + "# H69K: disabled; upstream kernel ABI is not guaranteed to match this custom build. " + stripped)
+                      file_changed = True
+                  else:
+                      output.append(line)
+
+              if file_changed:
+                  path.write_text("".join(output))
+                  changed.append(str(path))
+
+          if not changed:
+              raise SystemExit("No active kmods repository entry was found under the generated /etc; refusing to silently skip validation.")
+
+          for item in changed:
+              print(f"Disabled mismatched kmods source: {item}")
+
+          # Verify no active kmods URL remains in the generated firmware configuration.
+          for path in etc.rglob("*"):
+              if not path.is_file():
+                  continue
+              try:
+                  lines = path.read_text().splitlines()
+              except (UnicodeDecodeError, OSError):
+                  continue
+              for number, line in enumerate(lines, 1):
+                  if "/kmods/" in line and line.lstrip() and not line.lstrip().startswith("#"):
+                      raise SystemExit(f"Active kmods source remains: {path}:{number}: {line}")
+
+          print("Verified: no unverified upstream kmods feed remains enabled.")
+          PY
+
+          echo "Only the mismatched external kmods feed is disabled; already-installed kernel modules and other package feeds are unchanged."
+
       # 16. 验证 TF 卡启动镜像确实生成且 gzip 完整
       - name: Validate H69K TF combined image
         shell: bash
