@@ -25,7 +25,19 @@ case "$INPUT" in
   *.gz)
     echo "[1/5] Decompressing firmware image..."
     IMAGE="$WORK/firmware.img"
-    gzip -dc "$INPUT" > "$IMAGE"
+    # This vendor sysupgrade image has a valid gzip payload followed by
+    # non-gzip trailer data. GNU gzip exits with status 2 after writing the
+    # complete image; retain the output and let the SquashFS parser validate it.
+    GZIP_STATUS=0
+    gzip -dc "$INPUT" > "$IMAGE" || GZIP_STATUS=$?
+    if [[ "$GZIP_STATUS" -ne 0 ]]; then
+      if [[ "$GZIP_STATUS" -eq 2 && -s "$IMAGE" ]]; then
+        echo "WARNING: gzip reported trailing data (status 2); checking the extracted SquashFS image."
+      else
+        echo "ERROR: gzip decompression failed (status $GZIP_STATUS)." >&2
+        exit "$GZIP_STATUS"
+      fi
+    fi
     ;;
   *)
     echo "[1/5] Using uncompressed firmware image..."
