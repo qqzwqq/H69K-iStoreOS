@@ -6,9 +6,9 @@
 
 ## 当前阶段
 
-**项目骨架已建立，尚未包含从 MWRT 固件提取的原版前端资源，也不是可安装版本。**
+**正在进行固件资源提取准备；原版前端资源尚未进入仓库，当前仍不是可安装版本。**
 
-此前提供的 `mwrt-h69k-max-5.1.1169-r33382-squashfs-sysupgrade.img.gz` 仍需成功解包，才能可靠提取原版 JS、CSS、图标、字体和图片。未完成提取前，不会用仿制页面冒充原版主题。
+目标固件为 `mwrt-h69k-max-5.1.1169-r33382-squashfs-sysupgrade.img.gz`。提取脚本位于 `tools/extract-mwrt-firmware.sh`，可自动定位 SquashFS 偏移、解出 rootfs、收集 `/www` 资源并生成 SHA-256 清单。实际资源分析仍需以成功解包的固件为准。
 
 ## 目标与边界
 
@@ -44,4 +44,4 @@ QuickStart 外部卡片是独立目录项。用户通过首页「自定义首页
 
 ## 构建
 
-由仓库工作流 `.github/workflows/build-quickstart-mwrt-package.yml` 构建 H69K ARM64 APK。正式构建与设备验证通过前，不应将其视为可安装正式版本。
+当前尚未建立正式构建工作流；待原版资源和数据接口适配完成后，再补充 H69K ARM64 构建流程。正式构建与设备验证通过前，不应将其视为可安装正式版本。
