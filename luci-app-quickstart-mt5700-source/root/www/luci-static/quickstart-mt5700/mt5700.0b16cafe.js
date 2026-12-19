@@ -17,15 +17,35 @@ function parseOperator(result) {
     : result && typeof result.response === 'string' ? result.response
     : '';
   if (!raw) return '';
-  const match = raw.match(/(?:\+|\^)?COPS\s*:\s*(?:\d+\s*,\s*\d+\s*,\s*)?"?([^",\r\n]+)"?/i);
-  if (!match) return '';
-  const operator = String(match[1] || '').trim();
+  // COPS may be returned as +COPS: mode,format,"operator",AcT,
+  // or as a plain operator name by some modem/ubus wrappers.
+  const lineMatch = raw.match(/(?:\\+|\\^)?COPS\\s*:\\s*([^\\r\\n]+)/i);
+  let operator = '';
+  if (lineMatch) {
+    const line = lineMatch[1].trim();
+    const quoted = line.match(/"([^"]+)"/);
+    if (quoted) {
+      operator = quoted[1].trim();
+    } else {
+      const fields = line.split(',').map(value => value.trim());
+      operator = fields.length >= 3 ? fields[2] : (fields[0] || '');
+    }
+  } else {
+    operator = raw.trim().replace(/^["']|["']$/g, '');
+  }
+  if (!operator) return '';
+  const key = operator.toLowerCase().replace(/[\\s_-]+/g, '');
   const plmn = {
     '46000':'中国移动','46002':'中国移动','46004':'中国移动','46007':'中国移动','46008':'中国移动',
     '46001':'中国联通','46006':'中国联通','46009':'中国联通','46010':'中国联通',
     '46003':'中国电信','46005':'中国电信','46011':'中国电信','46015':'中国广电'
   };
-  return plmn[operator] || operator;
+  if (plmn[operator]) return plmn[operator];
+  if (/中国移动|china.?mobile|cmcc|^移动$/.test(key)) return '中国移动';
+  if (/中国联通|china.?unicom|cucc|^联通$/.test(key)) return '中国联通';
+  if (/中国电信|china.?telecom|ctcc|^电信$/.test(key)) return '中国电信';
+  if (/中国广电|china.?broadnet|broadnet|cbn|^广电$/.test(key)) return '中国广电';
+  return operator;
 }
 function carrierInfo(name) {
   const value = String(name || '').trim();
