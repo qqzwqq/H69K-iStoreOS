@@ -42,7 +42,7 @@ function parseOperator(result) {
   };
   if (plmn[operator]) return plmn[operator];
   if (/中国移动|china.?mobile|cmcc|^移动$/.test(key)) return '中国移动';
-  if (/中国联通|china.?unicom|cucc|^联通$/.test(key)) return '中国联通';
+  if (/中国联通|china.?unicom|chn.?unicom|cucc|^联通$/.test(key)) return '中国联通';
   if (/中国电信|china.?telecom|ctcc|^电信$/.test(key)) return '中国电信';
   if (/中国广电|china.?broadnet|broadnet|cbn|^广电$/.test(key)) return '中国广电';
   return operator;
@@ -52,7 +52,7 @@ function carrierInfo(name) {
     const key = value.toLowerCase().replace(/[\s_-]+/g, '');
   if (/中国移动|china.?mobile|cmcc/i.test(value) || /^(46000|46002|46004|46007|46008)$/.test(key))
     return { short: '移动', className: 'mobile', logo: '/luci-static/quickstart-mt5700/logo/chinamobile.png' };
-  if (/中国联通|china.?unicom|cucc/i.test(value) || /^(46001|46006|46009|46010)$/.test(key))
+  if (/中国联通|china.?unicom|chn.?unicom|cucc/i.test(value) || /^(46001|46006|46009|46010)$/.test(key))
     return { short: '联通', className: 'unicom', logo: '/luci-static/quickstart-mt5700/logo/chinaunicom.png' };
   if (/中国电信|china.?telecom|ctcc/i.test(value) || /^(46003|46005|46011)$/.test(key))
     return { short: '电信', className: 'telecom', logo: '/luci-static/quickstart-mt5700/logo/ctc.png' };
@@ -238,7 +238,7 @@ const Card = defineComponent({
         styleLink.dataset.mt5700QuickstartStyle = '1';
         document.head.appendChild(styleLink);
       }
-      styleLink.href = '/luci-static/quickstart-mt5700/mt5700.css?v=0.1.19';
+      styleLink.href = '/luci-static/quickstart-mt5700/mt5700.css?v=0.1.20';
       refresh();
       timer = setInterval(refresh, 5000);
     });
