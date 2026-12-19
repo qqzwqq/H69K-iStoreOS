@@ -69,4 +69,4 @@ QuickStart 的 `quickstart-card-v1` 独立卡片 ABI 和 `/usr/share/quickstart/
 
 ## 构建状态
 
-已同步对照上游 `LianXia233/luci-app-mt5700` v2.2.1（上游 main 提交 `9693ac817aa9b09824dc781264004ec6458ed7dd`），QuickStart 卡片版本提升至 0.1.10。适配仍通过上游兼容 ubus 对象 `mt5700` 的 `at`、`usage`、`netrate`、`usage_ctl` 方法，不复制或替换上游 Rust 后端；SSB 改为独立 15 秒轮询。接下来仍需通过 JS/Lua 静态检查、APK 构建，并在 H69K 上验证卡片注册、信号数据、清零及流量统计。**在构建和设备验证通过前，不应视为可安装正式版本。**
+已同步对照上游 `LianXia233/luci-app-mt5700` v2.2.1（上游 main 提交 `9693ac817aa9b09824dc781264004ec6458ed7dd`），QuickStart 卡片版本提升至 0.1.20。适配仍通过上游兼容 ubus 对象 `mt5700` 的 `at`、`usage`、`netrate`、`usage_ctl` 方法，不复制或替换上游 Rust 后端；SSB 改为独立 15 秒轮询。接下来仍需通过 JS/Lua 静态检查、APK 构建，并在 H69K 上验证卡片注册、信号数据、清零及流量统计。**在构建和设备验证通过前，不应视为可安装正式版本。**
