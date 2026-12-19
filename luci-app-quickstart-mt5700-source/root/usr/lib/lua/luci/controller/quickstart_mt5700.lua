@@ -58,6 +58,7 @@ function snapshot()
 	local usage, usage_err = call_ubus(conn, "mt5700", "usage", {})
 	local rate, rate_err = call_ubus(conn, "mt5700", "netrate", { device = "" })
 	local monsc = at(conn, "AT^MONSC")
+	local operator = at(conn, "AT+COPS?")
 	local hcsq = nil
 	local has_nr_metrics = false
 	if monsc and type(monsc.data) == "string" then
@@ -83,6 +84,7 @@ function snapshot()
 		usage_error = usage_err,
 		rate = rate,
 		rate_error = rate_err,
+		operator = operator,
 		signal = {
 			monsc = monsc,
 			hcsq = hcsq
