@@ -9,7 +9,7 @@
 
 因此本项目采用官方支持的**独立卡片**机制，不改官方「流量统计」卡片，也不向其内部注入内容。
 
-## 当前实现文件（0.1.9）
+## 当前实现文件（0.1.10）
 
 - `root/usr/share/quickstart/cards.d/mt5700.json`：注册 `plugin.mt5700`。
 - `root/www/luci-static/quickstart-mt5700/mt5700.0b13cafe.js`：Vue ESM 卡片组件。
