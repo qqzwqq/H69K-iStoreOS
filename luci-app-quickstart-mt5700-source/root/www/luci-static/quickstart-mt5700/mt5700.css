@@ -58,3 +58,8 @@
 .mt5700-title-link{display:block;color:inherit;text-decoration:none;font-size:15px;font-weight:700;cursor:pointer}
 .mt5700-title-link:hover{color:#0284c7;text-decoration:underline}
 .mt5700-title-link:focus-visible{outline:2px solid #0284c7;outline-offset:3px;border-radius:3px}
+
+.mt5700-carrier{display:flex;align-items:center;gap:7px;margin-top:4px;min-width:0;font-size:11px;color:var(--mt-muted)}
+.mt5700-carrier-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mt5700-carrier-icon{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;min-width:30px;height:20px;padding:0 6px;border-radius:6px;font-size:10px;font-weight:800;letter-spacing:.3px;color:#fff}
+.mt5700-carrier-icon.mobile{background:#e11d48}.mt5700-carrier-icon.unicom{background:#e11d48}.mt5700-carrier-icon.telecom{background:#2563eb}.mt5700-carrier-icon.broadnet{background:#7c3aed}.mt5700-carrier-icon.unknown{background:#64748b}
