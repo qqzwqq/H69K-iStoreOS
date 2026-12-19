@@ -79,8 +79,8 @@
 @media(max-width:340px){.mt5700-usage-actions{gap:5px}.mt5700-usage-action{padding:5px 7px;font-size:10px}}
 
 /* 0.1.14: keep traffic controls inline with the section heading */
-.mt5700-traffic-heading{display:flex;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:8px;margin-bottom:10px;min-width:0}
+.mt5700-traffic-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;min-width:0}
 .mt5700-traffic-heading>.mt5700-section-title{margin:0;flex:0 1 auto}
-.mt5700-traffic-heading>.mt5700-usage-actions{display:inline-flex;align-items:center;justify-content:flex-start;flex:0 0 auto;gap:6px;width:auto;margin:0}
+.mt5700-traffic-heading>.mt5700-usage-actions{display:inline-flex;align-items:center;justify-content:flex-end;flex:0 0 auto;gap:6px;width:auto;margin:0 0 0 auto}
 .mt5700-traffic-heading .mt5700-usage-action{min-height:26px;padding:4px 8px;font-size:10px;white-space:nowrap}
 @media(max-width:380px){.mt5700-traffic-heading{gap:6px}.mt5700-traffic-heading>.mt5700-usage-actions{gap:4px}.mt5700-traffic-heading .mt5700-usage-action{padding:4px 6px;font-size:10px}}
