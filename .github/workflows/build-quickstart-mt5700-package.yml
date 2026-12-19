@@ -130,7 +130,7 @@ jobs:
       - name: Upload package artifact
         uses: actions/upload-artifact@v4
         with:
-          name: luci-app-quickstart-mt5700-0.1.18-25.12-aarch64_generic
+          name: luci-app-quickstart-mt5700-0.1.19-25.12-aarch64_generic
           path: artifacts/25.12/*
           if-no-files-found: error
           retention-days: 7
