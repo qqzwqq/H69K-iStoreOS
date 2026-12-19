@@ -77,6 +77,10 @@ function snapshot()
 		hcsq = at(conn, "AT^HCSQ?")
 	end
 
+	-- Keep SSB in the regular snapshot. QuickStart runtimes can normalize request URLs;
+	-- the v0.1.6 snapshot path was the known-good polling implementation.
+	local ssb, ssb_err = at(conn, "AT^NRSSBID?")
+
 	conn:close()
 	return write_json({
 		success = true,
@@ -85,9 +89,11 @@ function snapshot()
 		rate = rate,
 		rate_error = rate_err,
 		operator = operator,
+		ssb_error = ssb_err,
 		signal = {
 			monsc = monsc,
-			hcsq = hcsq
+			hcsq = hcsq,
+			ssb = ssb
 		}
 	})
 end
