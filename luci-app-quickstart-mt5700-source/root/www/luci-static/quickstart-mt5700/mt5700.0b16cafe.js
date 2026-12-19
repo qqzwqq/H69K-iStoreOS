@@ -214,6 +214,31 @@ const Card = defineComponent({
       } catch (e) { error.value = e.message || '持久化设置失败'; }
       finally { busy.value = false; }
     }
+    async function setUsageSource(source) {
+      if (busy.value || !alive) return;
+      const selected = source === 'modem' ? 'modem' : 'netdev';
+      if ((usage.value.source === 'modem' ? 'modem' : 'netdev') === selected) return;
+      busy.value = true;
+      error.value = '';
+      try {
+        const result = await props.context.request('/usage-control', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'set_source', source: selected })
+        });
+        if (result && result.success && result.usage) {
+          data.value.usage = result.usage;
+          rateState.value = null;
+          down.value = 0;
+          up.value = 0;
+        } else throw new Error(result && result.error || '统计来源切换失败');
+      } catch (e) {
+        error.value = e && e.message ? e.message : '统计来源切换失败';
+      } finally {
+        busy.value = false;
+      }
+      refresh();
+    }
     async function resetUsage() {
       if (busy.value || !alive) return;
       if (!window.confirm('确定清零 MT5700 本次使用量、峰值速率及持久化记录吗？')) return;
@@ -238,7 +263,7 @@ const Card = defineComponent({
         styleLink.dataset.mt5700QuickstartStyle = '1';
         document.head.appendChild(styleLink);
       }
-      styleLink.href = '/luci-static/quickstart-mt5700/mt5700.css?v=0.1.22';
+      styleLink.href = '/luci-static/quickstart-mt5700/mt5700.css?v=0.1.23';
       refresh();
       timer = setInterval(refresh, 5000);
     });
@@ -289,7 +314,7 @@ const Card = defineComponent({
         ]),
         el('section', 'mt5700-traffic', [
           el('div', 'mt5700-traffic-heading', [
-            el('div', 'mt5700-section-title', '流量统计 · 实时 · ' + sourceLabel.value),
+            el('div', 'mt5700-section-title', '流量统计'),
             el('div', 'mt5700-usage-actions', [
               el('button', 'mt5700-usage-action mt5700-persist' + (u.persist ? ' active' : ''), busy.value ? '处理中…' : (u.persist ? '关闭持久化' : '开启持久化'), {
                 type: 'button', disabled: busy.value, title: u.persist ? '关闭后只保留本次运行期间的统计，重启后不恢复' : '开启后使用量写入闪存，重启后仍保留',
@@ -312,7 +337,20 @@ const Card = defineComponent({
           el('div', 'mt5700-traffic-foot', [
             el('span', 'mt5700-meta-duration', '累计时长 ' + connectionDuration.value),
             el('span', 'mt5700-meta-peak', '峰值 ↓ ' + fmtMbps(u.peak_rx || 0) + ' · ↑ ' + fmtMbps(u.peak_tx || 0)),
-            el('span', 'mt5700-meta-source', '统计来源：实时 · ' + sourceLabel.value + ' · ' + (u.source === 'modem' ? '模组累计' : (u.device || (data.value.rate && data.value.rate.device) || '等待识别')) + ' · 每月 ' + (u.reset_day || 1) + ' 日自动清零 · 持久化' + (u.persist ? '已开启' : '未开启'))
+            el('span', 'mt5700-meta-source', [
+              '统计来源：',
+              h('select', {
+                class: 'mt5700-source-select',
+                value: u.source === 'modem' ? 'modem' : 'netdev',
+                disabled: busy.value,
+                title: '切换流量统计方式：模组 AT 或物理网卡',
+                onChange: event => setUsageSource(event && event.target ? event.target.value : 'netdev')
+              }, [
+                h('option', { value: 'netdev' }, '物理网卡'),
+                h('option', { value: 'modem' }, '模组 AT')
+              ]),
+              ' · ' + (u.source === 'modem' ? '模组累计' : (u.device || (data.value.rate && data.value.rate.device) || '等待识别')) + ' · 每月 ' + (u.reset_day || 1) + ' 日自动清零 · 持久化' + (u.persist ? '已开启' : '未开启')
+            ])
           ])
         ]),
         error.value ? el('div', 'mt5700-error', error.value) : null

@@ -56,6 +56,9 @@ jobs:
           grep -q 'function carrierInfo(name)' "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b16cafe.js"
           grep -Fq 'chn.?unicom' "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b16cafe.js"
           grep -q 'mt5700-meta-source' "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b16cafe.js"
+          grep -q 'function setUsageSource(source)' "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b16cafe.js"
+          grep -q "action: 'set_source'" "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b16cafe.js"
+          grep -q 'mt5700-source-select' "$src/root/www/luci-static/quickstart-mt5700/mt5700.css"
           grep -q 'flex-wrap:nowrap' "$src/root/www/luci-static/quickstart-mt5700/mt5700.css"
           node -e 'const key = "CHN-UNICOM".toLowerCase().replace(/[\\s_-]+/g, ""); if (!/chn.?unicom/.test(key)) process.exit(1); console.log("CHN-UNICOM => 中国联通 alias: OK")'
           grep -q 'mt5700-carrier-logo-wrap' "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b16cafe.js"
@@ -87,7 +90,7 @@ jobs:
           mkdir -p openwrt/package/luci-app-quickstart-mt5700
           cp -a "$GITHUB_WORKSPACE/luci-app-quickstart-mt5700-source/." \
             openwrt/package/luci-app-quickstart-mt5700/
-          grep -q 'PKG_VERSION:=0.1.22' \
+          grep -q 'PKG_VERSION:=0.1.23' \
             openwrt/package/luci-app-quickstart-mt5700/Makefile
 
       - name: Update feeds
@@ -136,7 +139,7 @@ jobs:
       - name: Upload package artifact
         uses: actions/upload-artifact@v4
         with:
-          name: luci-app-quickstart-mt5700-0.1.22-25.12-aarch64_generic
+          name: luci-app-quickstart-mt5700-0.1.23-25.12-aarch64_generic
           path: artifacts/25.12/*
           if-no-files-found: error
           retention-days: 7
