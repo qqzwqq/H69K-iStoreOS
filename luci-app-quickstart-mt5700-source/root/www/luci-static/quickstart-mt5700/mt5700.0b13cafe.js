@@ -11,7 +11,7 @@ function lineValue(raw, tag) {
 
 function parseOperator(result) {
   if (!result || !result.success || typeof result.data !== 'string') return '';
-  const match = result.data.match(/\\+COPS:\\s*\\d+\\s*,\\s*\\d+\\s*,\\s*\"([^\"]+)\"/i);
+  const match = result.data.match(/\+COPS:\s*\d+\s*,\s*\d+\s*,\s*"([^"]+)"/i);
   return match ? match[1].trim() : '';
 }
 
