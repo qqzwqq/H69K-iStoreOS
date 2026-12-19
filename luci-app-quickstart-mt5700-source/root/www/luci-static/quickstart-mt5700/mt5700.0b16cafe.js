@@ -238,7 +238,7 @@ const Card = defineComponent({
         styleLink.dataset.mt5700QuickstartStyle = '1';
         document.head.appendChild(styleLink);
       }
-      styleLink.href = '/luci-static/quickstart-mt5700/mt5700.css?v=0.1.20';
+      styleLink.href = '/luci-static/quickstart-mt5700/mt5700.css?v=0.1.21';
       refresh();
       timer = setInterval(refresh, 5000);
     });
@@ -310,10 +310,10 @@ const Card = defineComponent({
             metric('下行', fmtBytes(u.total_rx || 0)), metric('上行', fmtBytes(u.total_tx || 0)), metric('合计', fmtBytes((u.total_rx || 0) + (u.total_tx || 0)))
           ]),
           el('div', 'mt5700-traffic-foot', [
-            el('span', '', '累计时长 ' + connectionDuration.value),
-            el('span', '', '峰值 ↓ ' + fmtMbps(u.peak_rx || 0) + ' · ↑ ' + fmtMbps(u.peak_tx || 0))
-          ]),
-          el('div', 'mt5700-device', '统计来源：实时 · ' + sourceLabel.value + ' · ' + (u.source === 'modem' ? '模组累计' : (u.device || (data.value.rate && data.value.rate.device) || '等待识别')) + ' · 每月 ' + (u.reset_day || 1) + ' 日自动清零 · 持久化' + (u.persist ? '已开启' : '未开启'))
+            el('span', 'mt5700-meta-duration', '累计时长 ' + connectionDuration.value),
+            el('span', 'mt5700-meta-peak', '峰值 ↓ ' + fmtMbps(u.peak_rx || 0) + ' · ↑ ' + fmtMbps(u.peak_tx || 0)),
+            el('span', 'mt5700-meta-source', '统计来源：实时 · ' + sourceLabel.value + ' · ' + (u.source === 'modem' ? '模组累计' : (u.device || (data.value.rate && data.value.rate.device) || '等待识别')) + ' · 每月 ' + (u.reset_day || 1) + ' 日自动清零 · 持久化' + (u.persist ? '已开启' : '未开启'))
+          ])
         ]),
         error.value ? el('div', 'mt5700-error', error.value) : null
       ]);
