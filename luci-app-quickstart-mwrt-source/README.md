@@ -6,7 +6,7 @@
 
 ## 当前阶段
 
-<badge>源码已收到并完成审计</badge>
+**源码已收到并完成审计**
 
 已收到 `Mwrt原版首页提取_v1.0.zip`，并核对原版入口、10,527 行 Lua 模板、4 段 CSS、18 段 JS、H69K 机型图、接口字段表、接口清单、布局结构和运行依赖。审计报告见 [docs/ORIGINAL-SOURCE-AUDIT.md](docs/ORIGINAL-SOURCE-AUDIT.md)。
 
