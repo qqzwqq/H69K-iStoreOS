@@ -1,0 +1,7 @@
+Package: luci-app-quickstart-mt5700
+Version: 0.1.24-1
+Depends: libc, luci-base, luci-lua-runtime
+Section: luci
+Architecture: all
+Maintainer: H69K Community
+Description: Independent QuickStart homepage card for MT5700 5G signal and traffic statistics
