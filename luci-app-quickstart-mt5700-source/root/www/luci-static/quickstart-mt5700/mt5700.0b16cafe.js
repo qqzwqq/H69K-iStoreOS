@@ -31,14 +31,14 @@ function carrierInfo(name) {
   const value = String(name || '').trim();
     const key = value.toLowerCase().replace(/[\s_-]+/g, '');
   if (/中国移动|china.?mobile|cmcc/i.test(value) || /^(46000|46002|46004|46007|46008)$/.test(key))
-    return { short: '移动', className: 'mobile' };
+    return { short: '移动', className: 'mobile', logo: '/luci-static/quickstart-mt5700/logo/chinamobile.png' };
   if (/中国联通|china.?unicom|cucc/i.test(value) || /^(46001|46006|46009|46010)$/.test(key))
-    return { short: '联通', className: 'unicom' };
+    return { short: '联通', className: 'unicom', logo: '/luci-static/quickstart-mt5700/logo/chinaunicom.png' };
   if (/中国电信|china.?telecom|ctcc/i.test(value) || /^(46003|46005|46011)$/.test(key))
-    return { short: '电信', className: 'telecom' };
+    return { short: '电信', className: 'telecom', logo: '/luci-static/quickstart-mt5700/logo/ctc.png' };
   if (/中国广电|广电|broadnet|cbn/i.test(value) || key === '46015')
-    return { short: '广电', className: 'broadnet' };
-  return { short: '运营商', className: 'unknown' };
+    return { short: '广电', className: 'broadnet', logo: '/luci-static/quickstart-mt5700/logo/cbn.png' };
+  return { short: '运营商', className: 'unknown', logo: '' };
 }
 
 function parseSignal(signal) {
@@ -218,7 +218,7 @@ const Card = defineComponent({
         styleLink.dataset.mt5700QuickstartStyle = '1';
         document.head.appendChild(styleLink);
       }
-      styleLink.href = '/luci-static/quickstart-mt5700/mt5700.css?v=0.1.15';
+      styleLink.href = '/luci-static/quickstart-mt5700/mt5700.css?v=0.1.16';
       refresh();
       timer = setInterval(refresh, 5000);
     });
@@ -246,7 +246,7 @@ const Card = defineComponent({
       }
       return el('section', 'mt5700-card', [
         el('header', 'mt5700-head', [
-          el('div', 'mt5700-head-title', [el('span', 'mt5700-mark', '5G'), el('div', '', [h('a', { class: 'mt5700-title-link', href: '/cgi-bin/luci/admin/modem/5g/status' }, 'MT5700 网络状态'), el('div', 'mt5700-subtitle-row', [el('small', '', '5G 信号 · 实时 · ' + sourceLabel.value), el('div', 'mt5700-carrier', [el('span', 'mt5700-carrier-icon ' + carrier.className, carrier.short), el('span', 'mt5700-carrier-name', operatorName || '运营商读取中')])])])]),
+          el('div', 'mt5700-head-title', [el('span', 'mt5700-mark', '5G'), el('div', '', [h('a', { class: 'mt5700-title-link', href: '/cgi-bin/luci/admin/modem/5g/status' }, 'MT5700 网络状态'), el('div', 'mt5700-subtitle-row', [el('small', '', '5G 信号 · 实时 · ' + sourceLabel.value), el('div', 'mt5700-carrier', [carrier.logo ? h('span', { class: 'mt5700-carrier-logo-wrap ' + carrier.className }, [h('img', { class: 'mt5700-carrier-logo', src: carrier.logo, alt: carrier.short + '运营商标志', loading: 'eager' })]) : el('span', 'mt5700-carrier-icon unknown', carrier.short), el('span', 'mt5700-carrier-name', operatorName || '运营商读取中')])])])]),
           el('span', s.connected ? 'mt5700-pill online' : 'mt5700-pill', s.connected ? '已连接' : (s.rat || '未驻网'))
         ]),
         el('section', 'mt5700-signal', [
