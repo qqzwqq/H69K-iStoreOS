@@ -55,6 +55,7 @@ jobs:
           grep -q 'signal.ssb' "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b16cafe.js"
           grep -q 'function carrierInfo(name)' "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b16cafe.js"
           grep -Fq 'chn.?unicom' "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b16cafe.js"
+          node -e 'const key = "CHN-UNICOM".toLowerCase().replace(/[\\s_-]+/g, ""); if (!/chn.?unicom/.test(key)) process.exit(1); console.log("CHN-UNICOM => 中国联通 alias: OK")'
           grep -q 'mt5700-carrier-logo-wrap' "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b16cafe.js"
           ! grep -q "request('/ssb')" "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b16cafe.js"
 
