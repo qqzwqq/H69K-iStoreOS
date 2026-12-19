@@ -218,7 +218,7 @@ const Card = defineComponent({
         styleLink.dataset.mt5700QuickstartStyle = '1';
         document.head.appendChild(styleLink);
       }
-      styleLink.href = '/luci-static/quickstart-mt5700/mt5700.css?v=0.1.16';
+      styleLink.href = '/luci-static/quickstart-mt5700/mt5700.css?v=0.1.17';
       refresh();
       timer = setInterval(refresh, 5000);
     });
@@ -236,7 +236,7 @@ const Card = defineComponent({
       const carrier = carrierInfo(operatorName);
       if (props.context.form === 'summary') {
         return el('div', 'mt5700-summary', [
-          el('div', 'mt5700-summary-top', [el('strong', '', 'MT5700 · ' + (data.value.operator || '运营商读取中') + ' · 实时 · ' + sourceLabel.value), el('span', s.connected ? 'mt5700-pill online' : 'mt5700-pill', s.connected ? '5G/蜂窝在线' : '未驻网')]),
+          el('div', 'mt5700-summary-top', [el('strong', '', 'MT5700 · 实时 · ' + sourceLabel.value), el('span', s.connected ? 'mt5700-pill online' : 'mt5700-pill', s.connected ? '5G/蜂窝在线' : '未驻网')]),
           el('div', 'mt5700-summary-metrics', [
             el('span', '', 'RSRP ' + (s.rsrp === null ? '—' : s.rsrp + ' dBm')),
             el('span', '', '下载 ' + fmtRate(down.value)),
@@ -246,7 +246,7 @@ const Card = defineComponent({
       }
       return el('section', 'mt5700-card', [
         el('header', 'mt5700-head', [
-          el('div', 'mt5700-head-title', [el('span', 'mt5700-mark', '5G'), el('div', '', [h('a', { class: 'mt5700-title-link', href: '/cgi-bin/luci/admin/modem/5g/status' }, 'MT5700 网络状态'), el('div', 'mt5700-subtitle-row', [el('small', '', '5G 信号 · 实时 · ' + sourceLabel.value), el('div', 'mt5700-carrier', [carrier.logo ? h('span', { class: 'mt5700-carrier-logo-wrap ' + carrier.className }, [h('img', { class: 'mt5700-carrier-logo', src: carrier.logo, alt: carrier.short + '运营商标志', loading: 'eager' })]) : el('span', 'mt5700-carrier-icon unknown', carrier.short), el('span', 'mt5700-carrier-name', operatorName || '运营商读取中')])])])]),
+          el('div', 'mt5700-head-title', [el('span', 'mt5700-mark', '5G'), el('div', '', [h('a', { class: 'mt5700-title-link', href: '/cgi-bin/luci/admin/modem/5g/status' }, 'MT5700 网络状态'), el('div', 'mt5700-subtitle-row', [el('small', '', '5G 信号 · 实时 · ' + sourceLabel.value), el('div', 'mt5700-carrier', [carrier.logo ? h('span', { class: 'mt5700-carrier-logo-wrap ' + carrier.className }, [h('img', { class: 'mt5700-carrier-logo', src: carrier.logo, alt: carrier.short + '运营商标志', loading: 'eager' })]) : null])])])]),
           el('span', s.connected ? 'mt5700-pill online' : 'mt5700-pill', s.connected ? '已连接' : (s.rat || '未驻网'))
         ]),
         el('section', 'mt5700-signal', [
