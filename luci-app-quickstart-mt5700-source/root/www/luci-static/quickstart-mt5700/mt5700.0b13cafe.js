@@ -103,7 +103,7 @@ const Card = defineComponent({
     const data = ref({ usage: null, rate: null, signal: null });
     const rateState = ref(null), down = ref(0), up = ref(0);
     const busy = ref(false), error = ref('');
-    let timer = null, alive = true, requestBusy = false;
+    let timer = null, ssbTimer = null, alive = true, requestBusy = false, ssbBusy = false;
     const signal = computed(() => parseSignal(data.value.signal || {}));
     const usage = computed(() => data.value.usage || {});
     const sourceLabel = computed(() => usage.value.source === 'modem' ? '模组 AT' : '物理网卡');
@@ -112,6 +112,22 @@ const Card = defineComponent({
       const end = Number(usage.value.now_ts) || Number(usage.value.last_ts) || 0;
       return start > 0 && end >= start ? fmtDuration(end - start) : '—';
     });
+
+    async function refreshSsb() {
+      if (ssbBusy || !alive) return;
+      ssbBusy = true;
+      try {
+        const result = await props.context.request('/ssb');
+        if (!alive) return;
+        if (result && result.success && result.ssb) {
+          data.value.signal = Object.assign({}, data.value.signal || {}, { ssb: result.ssb });
+        }
+      } catch (e) {
+        // SSB is supplemental telemetry; a failed beam read must not hide core signal/traffic data.
+      } finally {
+        ssbBusy = false;
+      }
+    }
 
     async function refresh() {
       if (requestBusy || !alive) return;
@@ -161,13 +177,21 @@ const Card = defineComponent({
       if (!document.querySelector('link[data-mt5700-quickstart-style]')) {
         styleLink = document.createElement('link');
         styleLink.rel = 'stylesheet';
-        styleLink.href = '/luci-static/quickstart-mt5700/mt5700.css?v=0.1.8';
+        styleLink.href = '/luci-static/quickstart-mt5700/mt5700.css?v=0.1.9';
         styleLink.dataset.mt5700QuickstartStyle = '1';
         document.head.appendChild(styleLink);
       }
-      refresh(); timer = setInterval(refresh, 5000);
+      refresh();
+      refreshSsb();
+      timer = setInterval(refresh, 5000);
+      ssbTimer = setInterval(refreshSsb, 15000);
     });
-    onUnmounted(() => { alive = false; if (timer) clearInterval(timer); if (styleLink) styleLink.remove(); });
+    onUnmounted(() => {
+      alive = false;
+      if (timer) clearInterval(timer);
+      if (ssbTimer) clearInterval(ssbTimer);
+      if (styleLink) styleLink.remove();
+    });
     return () => {
       const s = signal.value, u = usage.value, sig = tier(s.rsrp);
       const bars = signalBars(s.rsrp);
