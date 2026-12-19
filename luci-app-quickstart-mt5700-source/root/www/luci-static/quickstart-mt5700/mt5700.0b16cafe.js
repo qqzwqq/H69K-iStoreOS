@@ -218,7 +218,7 @@ const Card = defineComponent({
         styleLink.dataset.mt5700QuickstartStyle = '1';
         document.head.appendChild(styleLink);
       }
-      styleLink.href = '/luci-static/quickstart-mt5700/mt5700.css?v=0.1.14';
+      styleLink.href = '/luci-static/quickstart-mt5700/mt5700.css?v=0.1.15';
       refresh();
       timer = setInterval(refresh, 5000);
     });
