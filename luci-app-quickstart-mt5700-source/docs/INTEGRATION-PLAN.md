@@ -9,10 +9,10 @@
 
 因此本项目采用官方支持的**独立卡片**机制，不改官方「流量统计」卡片，也不向其内部注入内容。
 
-## 已实现的第一版文件
+## 当前实现文件（0.1.9）
 
 - `root/usr/share/quickstart/cards.d/mt5700.json`：注册 `plugin.mt5700`。
-- `root/www/luci-static/quickstart-mt5700/mt5700.8d31a7f2.js`：Vue ESM 卡片组件。
+- `root/www/luci-static/quickstart-mt5700/mt5700.0b13cafe.js`：Vue ESM 卡片组件。
 - `root/www/luci-static/quickstart-mt5700/mt5700.css`：信号、SSB、流量样式。
 - `root/usr/lib/lua/luci/controller/quickstart_mt5700.lua`：读取 MT5700 ubus RPC 和调用原生清零动作。
 
@@ -30,8 +30,8 @@
 ## AT 查询与节流
 
 - `AT^MONSC`、`AT^HFREQINFO?`、`AT^HCSQ?` 已在 MT5700 StateCache 白名单中。
-- 已在用户维护的 `qqzwqq/luci-app-mt5700` fork 中为 `AT^NRSSBID?` 增加 15 秒 StateCache 规则（interval=15s、freshness=2、active=2），并更新缓存规则数量与节流单测；提交 `1095f7da`。
-- MT5700 包 `PKG_RELEASE` 已提升为 r2；需构建并安装包含该缓存补丁的 MT5700 更新包，才能让卡片与原状态页共享 SSB 缓存。
+- 上游 `LianXia233/luci-app-mt5700` v2.2.1 的网络状态页将 SSB 按每三轮（约 15 秒）节流；本卡片也独立遵循 15 秒请求周期，不依赖上游必须存在 SSB StateCache。
+- 另有用户维护的 `qqzwqq/luci-app-mt5700` fork 曾加入 `AT^NRSSBID?` 的 15 秒 StateCache 规则（提交 `1095f7da`，interval=15s、freshness=2、active=2）；若设备安装该 fork 补丁，可额外共享缓存，但不能把它当成上游 v2.2.1 的默认能力。
 - QuickStart 卡片核心信号/流量每 5 秒读取；`AT^NRSSBID?` 通过独立 `/ssb` API 每 15 秒读取一次，与上游 `network_status.js` 的 `SSB_POLL_EVERY = 3`（每 3 轮约 15 秒）保持一致。
 - 上游 v2.2.0 起采用 Rust/Tokio 常驻后端，rpcd ucode 插件仍保留 `mt5700.at`、`mt5700.usage`、`mt5700.netrate`、`mt5700.usage_ctl` 兼容入口；QuickStart 卡片只调用这些只读/受限动作，不自行连接串口或启动后台守护进程。
 - 上游 v2.2.1（main `9693ac817aa9b09824dc781264004ec6458ed7dd`）为短信中心 UI 维护版本，未改变上述卡片依赖的 RPC 方法与 UsageSnapshot 字段。
