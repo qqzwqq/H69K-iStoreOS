@@ -19,7 +19,7 @@ function parseOperator(result) {
   if (!raw) return '';
   // COPS may be returned as +COPS: mode,format,"operator",AcT,
   // or as a plain operator name by some modem/ubus wrappers.
-  const lineMatch = raw.match(/(?:\\+|\\^)?COPS\\s*:\\s*([^\\r\\n]+)/i);
+  const lineMatch = raw.match(/(?:\+|\^)?COPS\s*:\s*([^\r\n]+)/i);
   let operator = '';
   if (lineMatch) {
     const line = lineMatch[1].trim();
@@ -34,7 +34,7 @@ function parseOperator(result) {
     operator = raw.trim().replace(/^["']|["']$/g, '');
   }
   if (!operator) return '';
-  const key = operator.toLowerCase().replace(/[\\s_-]+/g, '');
+  const key = operator.toLowerCase().replace(/[\s_-]+/g, '');
   const plmn = {
     '46000':'中国移动','46002':'中国移动','46004':'中国移动','46007':'中国移动','46008':'中国移动',
     '46001':'中国联通','46006':'中国联通','46009':'中国联通','46010':'中国联通',
