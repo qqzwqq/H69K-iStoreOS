@@ -9,6 +9,12 @@ function lineValue(raw, tag) {
   return match ? match[1].trim() : null;
 }
 
+function parseOperator(result) {
+  if (!result || !result.success || typeof result.data !== 'string') return '';
+  const match = result.data.match(/\\+COPS:\\s*\\d+\\s*,\\s*\\d+\\s*,\\s*\"([^\"]+)\"/i);
+  return match ? match[1].trim() : '';
+}
+
 function parseSignal(signal) {
   const monsc = signal && signal.monsc && signal.monsc.success ? lineValue(signal.monsc.data, 'MONSC') : null;
   let rat = '', rsrp = null, rsrq = null, sinr = null, pci = null;
@@ -100,7 +106,7 @@ const Card = defineComponent({
   name: 'QuickStartMt5700Card',
   props: { context: { type: Object, required: true } },
   setup(props) {
-    const data = ref({ usage: null, rate: null, signal: null });
+    const data = ref({ usage: null, rate: null, signal: null, operator: null });
     const rateState = ref(null), down = ref(0), up = ref(0);
     const busy = ref(false), error = ref('');
     let timer = null, ssbTimer = null, alive = true, requestBusy = false, ssbBusy = false;
@@ -137,6 +143,8 @@ const Card = defineComponent({
         const result = await props.context.request('/snapshot');
         if (!alive) return;
         if (result.usage && result.usage.success !== false) data.value.usage = result.usage;
+        const operator = parseOperator(result.operator);
+        if (operator) data.value.operator = operator;
         const signalPatch = Object.assign({}, result.signal || {});
         if (!signalPatch.ssb) delete signalPatch.ssb;
         data.value.signal = Object.assign({}, data.value.signal || {}, signalPatch);
@@ -200,7 +208,7 @@ const Card = defineComponent({
       const best = ssbValues.reduce((acc, v, i) => v !== null && (acc.value === null || v > acc.value) ? { index: i, value: v } : acc, { index: -1, value: null });
       if (props.context.form === 'summary') {
         return el('div', 'mt5700-summary', [
-          el('div', 'mt5700-summary-top', [el('strong', '', 'MT5700 · 实时 · ' + sourceLabel.value), el('span', s.connected ? 'mt5700-pill online' : 'mt5700-pill', s.connected ? '5G/蜂窝在线' : '未驻网')]),
+          el('div', 'mt5700-summary-top', [el('strong', '', 'MT5700 · ' + (data.value.operator || '运营商读取中') + ' · 实时 · ' + sourceLabel.value), el('span', s.connected ? 'mt5700-pill online' : 'mt5700-pill', s.connected ? '5G/蜂窝在线' : '未驻网')]),
           el('div', 'mt5700-summary-metrics', [
             el('span', '', 'RSRP ' + (s.rsrp === null ? '—' : s.rsrp + ' dBm')),
             el('span', '', '下载 ' + fmtRate(down.value)),
@@ -210,7 +218,7 @@ const Card = defineComponent({
       }
       return el('section', 'mt5700-card', [
         el('header', 'mt5700-head', [
-          el('div', 'mt5700-head-title', [el('span', 'mt5700-mark', '5G'), el('div', '', [h('a', { class: 'mt5700-title-link', href: '/cgi-bin/luci/admin/modem/5g/status' }, 'MT5700 网络状态'), el('small', '', '5G 信号 · 实时 · ' + sourceLabel.value)])]),
+          el('div', 'mt5700-head-title', [el('span', 'mt5700-mark', '5G'), el('div', '', [h('a', { class: 'mt5700-title-link', href: '/cgi-bin/luci/admin/modem/5g/status' }, 'MT5700 网络状态'), el('small', '', '5G 信号 · ' + (data.value.operator || '运营商读取中') + ' · 实时 · ' + sourceLabel.value)])]),
           el('span', s.connected ? 'mt5700-pill online' : 'mt5700-pill', s.connected ? '已连接' : (s.rat || '未驻网'))
         ]),
         el('section', 'mt5700-signal', [
