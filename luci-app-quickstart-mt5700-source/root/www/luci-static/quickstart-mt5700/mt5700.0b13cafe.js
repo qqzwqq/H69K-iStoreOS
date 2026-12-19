@@ -9,6 +9,25 @@ function lineValue(raw, tag) {
   return match ? match[1].trim() : null;
 }
 
+function parseOperator(result) {
+  if (!result || !result.success || typeof result.data !== 'string') return '';
+    const match = result.data.match(/\+COPS:\s*\d+\s*,\s*\d+\s*,\s*(?:"([^"]+)"|([^,\r\n]+))/i);
+  return match ? String(match[1] || match[2] || '').trim() : '';
+}
+function carrierInfo(name) {
+  const value = String(name || '').trim();
+    const key = value.toLowerCase().replace(/[\s_-]+/g, '');
+  if (/中国移动|china.?mobile|cmcc/i.test(value) || /^(46000|46002|46004|46007|46008)$/.test(key))
+    return { short: '移动', className: 'mobile' };
+  if (/中国联通|china.?unicom|cucc/i.test(value) || /^(46001|46006|46009|46010)$/.test(key))
+    return { short: '联通', className: 'unicom' };
+  if (/中国电信|china.?telecom|ctcc/i.test(value) || /^(46003|46005|46011)$/.test(key))
+    return { short: '电信', className: 'telecom' };
+  if (/中国广电|广电|broadnet|cbn/i.test(value) || key === '46015')
+    return { short: '广电', className: 'broadnet' };
+  return { short: '运营商', className: 'unknown' };
+}
+
 function parseSignal(signal) {
   const monsc = signal && signal.monsc && signal.monsc.success ? lineValue(signal.monsc.data, 'MONSC') : null;
   let rat = '', rsrp = null, rsrq = null, sinr = null, pci = null;
@@ -100,7 +119,7 @@ const Card = defineComponent({
   name: 'QuickStartMt5700Card',
   props: { context: { type: Object, required: true } },
   setup(props) {
-    const data = ref({ usage: null, rate: null, signal: null });
+    const data = ref({ usage: null, rate: null, signal: null, operator: null });
     const rateState = ref(null), down = ref(0), up = ref(0);
     const busy = ref(false), error = ref('');
     let timer = null, alive = true, requestBusy = false;
@@ -121,6 +140,8 @@ const Card = defineComponent({
         const result = await props.context.request('/snapshot');
         if (!alive) return;
         if (result.usage && result.usage.success !== false) data.value.usage = result.usage;
+        const operator = parseOperator(result.operator);
+        if (operator) data.value.operator = operator;
         const signalPatch = Object.assign({}, result.signal || {});
         if (!signalPatch.ssb) delete signalPatch.ssb;
         data.value.signal = Object.assign({}, data.value.signal || {}, signalPatch);
@@ -143,15 +164,35 @@ const Card = defineComponent({
         requestBusy = false;
       }
     }
+    async function toggleUsagePersist() {
+      if (busy.value || !alive) return;
+      const action = usage.value.persist ? 'persist_off' : 'persist_on';
+      busy.value = true;
+      error.value = '';
+      try {
+        const result = await props.context.request('/usage-control', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action })
+        });
+        if (result && result.success && result.usage) {
+          data.value.usage = result.usage;
+        } else throw new Error(result && result.error || '持久化设置失败');
+      } catch (e) { error.value = e.message || '持久化设置失败'; }
+      finally { busy.value = false; }
+    }
     async function resetUsage() {
       if (busy.value || !alive) return;
-      if (!window.confirm('确定清零 MT5700 本次使用量和峰值速率吗？')) return;
+      if (!window.confirm('确定清零 MT5700 本次使用量、峰值速率及持久化记录吗？')) return;
       busy.value = true;
+      error.value = '';
       try {
         const result = await props.context.request('/reset', { method: 'POST', body: '{}' });
-        if (result && result.success) {
+        if (result && result.success && result.usage) {
           data.value.usage = result.usage;
-          rateState.value = null; down.value = 0; up.value = 0;
+          rateState.value = null;
+          down.value = 0;
+          up.value = 0;
         } else throw new Error(result && result.error || '清零失败');
       } catch (e) { error.value = e.message || '清零失败'; }
       finally { busy.value = false; }
@@ -161,22 +202,29 @@ const Card = defineComponent({
       if (!document.querySelector('link[data-mt5700-quickstart-style]')) {
         styleLink = document.createElement('link');
         styleLink.rel = 'stylesheet';
-        styleLink.href = '/luci-static/quickstart-mt5700/mt5700.css?v=0.1.8';
+        styleLink.href = '/luci-static/quickstart-mt5700/mt5700.css?v=0.1.11';
         styleLink.dataset.mt5700QuickstartStyle = '1';
         document.head.appendChild(styleLink);
       }
-      refresh(); timer = setInterval(refresh, 5000);
+      refresh();
+      timer = setInterval(refresh, 5000);
     });
-    onUnmounted(() => { alive = false; if (timer) clearInterval(timer); if (styleLink) styleLink.remove(); });
+    onUnmounted(() => {
+      alive = false;
+      if (timer) clearInterval(timer);
+      if (styleLink) styleLink.remove();
+    });
     return () => {
       const s = signal.value, u = usage.value, sig = tier(s.rsrp);
       const bars = signalBars(s.rsrp);
       const ssbValues = s.beams || Array(8).fill(null);
       const measured = ssbValues.filter(v => v !== null).length;
       const best = ssbValues.reduce((acc, v, i) => v !== null && (acc.value === null || v > acc.value) ? { index: i, value: v } : acc, { index: -1, value: null });
+      const operatorName = data.value.operator || '';
+      const carrier = carrierInfo(operatorName);
       if (props.context.form === 'summary') {
         return el('div', 'mt5700-summary', [
-          el('div', 'mt5700-summary-top', [el('strong', '', 'MT5700 · 实时 · ' + sourceLabel.value), el('span', s.connected ? 'mt5700-pill online' : 'mt5700-pill', s.connected ? '5G/蜂窝在线' : '未驻网')]),
+          el('div', 'mt5700-summary-top', [el('strong', '', 'MT5700 · ' + (data.value.operator || '运营商读取中') + ' · 实时 · ' + sourceLabel.value), el('span', s.connected ? 'mt5700-pill online' : 'mt5700-pill', s.connected ? '5G/蜂窝在线' : '未驻网')]),
           el('div', 'mt5700-summary-metrics', [
             el('span', '', 'RSRP ' + (s.rsrp === null ? '—' : s.rsrp + ' dBm')),
             el('span', '', '下载 ' + fmtRate(down.value)),
@@ -186,7 +234,7 @@ const Card = defineComponent({
       }
       return el('section', 'mt5700-card', [
         el('header', 'mt5700-head', [
-          el('div', 'mt5700-head-title', [el('span', 'mt5700-mark', '5G'), el('div', '', [h('a', { class: 'mt5700-title-link', href: '/cgi-bin/luci/admin/modem/5g/status' }, 'MT5700 网络状态'), el('small', '', '5G 信号 · 实时 · ' + sourceLabel.value)])]),
+          el('div', 'mt5700-head-title', [el('span', 'mt5700-mark', '5G'), el('div', '', [h('a', { class: 'mt5700-title-link', href: '/cgi-bin/luci/admin/modem/5g/status' }, 'MT5700 网络状态'), el('small', '', '5G 信号 · 实时 · ' + sourceLabel.value), el('div', 'mt5700-carrier', [el('span', 'mt5700-carrier-icon ' + carrier.className, carrier.short), el('span', 'mt5700-carrier-name', operatorName || '运营商读取中')])])]),
           el('span', s.connected ? 'mt5700-pill online' : 'mt5700-pill', s.connected ? '已连接' : (s.rat || '未驻网'))
         ]),
         el('section', 'mt5700-signal', [
@@ -208,7 +256,17 @@ const Card = defineComponent({
           }))
         ]),
         el('section', 'mt5700-traffic', [
-          el('div', 'mt5700-section-title', ['流量统计 · 实时 · ' + sourceLabel.value, el('button', 'mt5700-reset', busy.value ? '清零中…' : '持久化清零', { type: 'button', disabled: busy.value, onClick: resetUsage })]),
+          el('div', 'mt5700-section-title', '流量统计 · 实时 · ' + sourceLabel.value),
+          el('div', 'mt5700-usage-actions', [
+            el('button', 'mt5700-usage-action mt5700-persist' + (u.persist ? ' active' : ''), busy.value ? '处理中…' : (u.persist ? '关闭持久化' : '开启持久化'), {
+              type: 'button', disabled: busy.value, title: u.persist ? '关闭后只保留本次运行期间的统计，重启后不恢复' : '开启后使用量写入闪存，重启后仍保留',
+              onClick: toggleUsagePersist
+            }),
+            el('button', 'mt5700-usage-action mt5700-reset', busy.value ? '处理中…' : '清零', {
+              type: 'button', disabled: busy.value, title: '清零本次使用量、峰值，并同步清理持久化记录',
+              onClick: resetUsage
+            })
+          ]),
           el('div', 'mt5700-live-rates', [
             el('div', 'mt5700-rate down', [el('small', '', '实时下行'), el('strong', '', fmtRate(down.value))]),
             el('div', 'mt5700-rate up', [el('small', '', '实时上行'), el('strong', '', fmtRate(up.value))])
