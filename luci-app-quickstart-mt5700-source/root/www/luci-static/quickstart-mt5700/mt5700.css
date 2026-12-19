@@ -118,6 +118,6 @@ html[data-darkmode="true"] .mt5700-head-right .mt5700-carrier-logo-wrap,html.dar
 @media(max-width:380px){.mt5700-head-right{gap:6px}.mt5700-head-right .mt5700-carrier{gap:6px!important;font-size:13px!important}.mt5700-head-right .mt5700-carrier-logo-wrap,.mt5700-head-right .mt5700-carrier-logo{width:36px!important;height:27px!important}.mt5700-head-right .mt5700-carrier-logo-wrap{flex-basis:36px!important;min-width:36px!important}.mt5700-head-right .mt5700-carrier-name{max-width:84px!important;font-size:13px!important}}
 
 /* 0.1.23: inline traffic source selector */
-.mt5700-source-select{box-sizing:border-box;max-width:96px;min-width:72px;margin:0 3px;padding:2px 5px;border:1px solid var(--border-color,rgba(148,163,184,.35));border-radius:6px;background:var(--card-bg-color,transparent);color:inherit;font:inherit;font-size:10px;line-height:1.4;vertical-align:middle;cursor:pointer}
+.mt5700-source-select{box-sizing:border-box;max-width:96px;min-width:72px;margin:0 3px;padding:2px 5px;border:1px solid var(--border-color,rgba(148,163,184,.35));border-radius:6px;background:var(--card-bg-color,transparent);background-image:none;color:inherit;font:inherit;font-size:10px;line-height:1.4;vertical-align:middle;cursor:pointer;appearance:none;-webkit-appearance:none;-moz-appearance:none}
 .mt5700-source-select:disabled{opacity:.55;cursor:wait}
 @media(max-width:380px){.mt5700-source-select{max-width:82px;min-width:68px;padding:2px 3px;font-size:9px}}
