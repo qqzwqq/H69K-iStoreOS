@@ -349,7 +349,7 @@ const Card = defineComponent({
                 h('option', { value: 'netdev' }, '物理网卡'),
                 h('option', { value: 'modem' }, '模组 AT')
               ]),
-              ' · ' + (u.source === 'modem' ? '模组累计' : (u.device || (data.value.rate && data.value.rate.device) || '等待识别')) + ' · 每月 ' + (u.reset_day || 1) + ' 日自动清零 · 持久化' + (u.persist ? '已开启' : '未开启')
+              ' · ' + (u.source === 'modem' ? '模组累计' : (u.device || (data.value.rate && data.value.rate.device) || '等待识别')) + ' · 每月 ' + (u.reset_day || 1) + ' 日自动清零'
             ])
           ])
         ]),
