@@ -11,12 +11,12 @@ function lineValue(raw, tag) {
 
 function parseOperator(result) {
   if (!result || !result.success || typeof result.data !== 'string') return '';
-  const match = result.data.match(/\\+COPS:\\s*\\d+\\s*,\\s*\\d+\\s*,\\s*(?:"([^"]+)"|([^,\\r\\n]+))/i);
+    const match = result.data.match(/\+COPS:\s*\d+\s*,\s*\d+\s*,\s*(?:"([^"]+)"|([^,\r\n]+))/i);
   return match ? String(match[1] || match[2] || '').trim() : '';
 }
 function carrierInfo(name) {
   const value = String(name || '').trim();
-  const key = value.toLowerCase().replace(/[\\s_-]+/g, '');
+    const key = value.toLowerCase().replace(/[\s_-]+/g, '');
   if (/中国移动|china.?mobile|cmcc/i.test(value) || /^(46000|46002|46004|46007|46008)$/.test(key))
     return { short: '移动', className: 'mobile' };
   if (/中国联通|china.?unicom|cucc/i.test(value) || /^(46001|46006|46009|46010)$/.test(key))
