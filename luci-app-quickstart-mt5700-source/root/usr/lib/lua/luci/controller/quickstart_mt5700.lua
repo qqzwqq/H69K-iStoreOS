@@ -124,8 +124,8 @@ function reset()
 	end
 	local result, err = call_ubus(conn, "mt5700", "usage_ctl", { action = "reset" })
 	conn:close()
-	if not result then
-		return write_json({ success = false, error = err or "reset_failed" }, 503)
+	if not result or result.success == false then
+		return write_json({ success = false, error = err or (result and result.error) or "reset_failed" }, 503)
 	end
 	return write_json({ success = true, usage = result })
 end
@@ -164,8 +164,8 @@ function usage_control()
 	end
 	local result, err = call_ubus(conn, "mt5700", "usage_ctl", args)
 	conn:close()
-	if not result then
-		return write_json({ success = false, error = err or "usage_control_failed" }, 503)
+	if not result or result.success == false then
+		return write_json({ success = false, error = err or (result and result.error) or "usage_control_failed" }, 503)
 	end
 	return write_json({ success = true, usage = result })
 end
