@@ -25,7 +25,15 @@ function parseOperator(result) {
     '46001':'中国联通','46006':'中国联通','46009':'中国联通','46010':'中国联通',
     '46003':'中国电信','46005':'中国电信','46011':'中国电信','46015':'中国广电'
   };
-  return plmn[operator] || operator;
+  const normalized = operator.toUpperCase().replace(/[\\s_.-]+/g, '');
+  const aliases = {
+    'CHINAMOBILE': '中国移动', 'CMCC': '中国移动', '中国移动': '中国移动',
+    'CHINAUNICOM': '中国联通', 'CUCC': '中国联通', '中国联通': '中国联通',
+    'CHINATELECOM': '中国电信', 'CTCC': '中国电信', '中国电信': '中国电信',
+    'CHINABROADNET': '中国广电', 'CHINABROADCASTINGNETWORK': '中国广电',
+    'CBN': '中国广电', '中国广电': '中国广电'
+  };
+  return aliases[normalized] || plmn[operator] || operator;
 }
 function carrierInfo(name) {
   const value = String(name || '').trim();
@@ -218,7 +226,7 @@ const Card = defineComponent({
         styleLink.dataset.mt5700QuickstartStyle = '1';
         document.head.appendChild(styleLink);
       }
-      styleLink.href = '/luci-static/quickstart-mt5700/mt5700.css?v=0.1.18';
+      styleLink.href = '/luci-static/quickstart-mt5700/mt5700.css?v=0.1.19';
       refresh();
       timer = setInterval(refresh, 5000);
     });
