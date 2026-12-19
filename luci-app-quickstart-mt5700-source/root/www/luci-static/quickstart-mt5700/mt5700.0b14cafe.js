@@ -5,7 +5,7 @@ export const apiVersion = 1;
 function lineValue(raw, tag) {
   if (typeof raw !== 'string') return null;
   const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const match = raw.match(new RegExp('\\^' + escaped + ':\\s*([^\\r\\n]+)', 'i'));
+  const match = raw.match(/(?:\+|\^)?COPS\s*:\s*(?:\d+\s*,\s*\d+\s*,\s*)?"?([^",\r\n]+)"?/i);
   return match ? match[1].trim() : null;
 }
 
