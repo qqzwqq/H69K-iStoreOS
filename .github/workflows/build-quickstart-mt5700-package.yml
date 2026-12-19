@@ -42,16 +42,16 @@ jobs:
           test -s "$src/control"
           test -s "$src/root/usr/share/quickstart/cards.d/mt5700.json"
           test -s "$src/root/usr/lib/lua/luci/controller/quickstart_mt5700.lua"
-          test -s "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b13cafe.js"
+          test -s "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b14cafe.js"
           python3 -m json.tool "$src/root/usr/share/quickstart/cards.d/mt5700.json" >/dev/null
-          node --check "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b13cafe.js"
+          node --check "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b14cafe.js"
           luac5.1 -p "$src/root/usr/lib/lua/luci/controller/quickstart_mt5700.lua"
           grep -q 'AT\^NRSSBID?' "$src/root/usr/lib/lua/luci/controller/quickstart_mt5700.lua"
           grep -q 'ssb = ssb' "$src/root/usr/lib/lua/luci/controller/quickstart_mt5700.lua"
-          grep -q 'signal.ssb' "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b13cafe.js"
-          grep -q 'function carrierInfo(name)' "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b13cafe.js"
-          grep -q 'mt5700-carrier-icon' "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b13cafe.js"
-          ! grep -q "request('/ssb')" "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b13cafe.js"
+          grep -q 'signal.ssb' "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b14cafe.js"
+          grep -q 'function carrierInfo(name)' "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b14cafe.js"
+          grep -q 'mt5700-carrier-icon' "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b14cafe.js"
+          ! grep -q "request('/ssb')" "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b14cafe.js"
 
       - name: Clone iStoreOS 25.12 source
         run: |
@@ -77,7 +77,7 @@ jobs:
           mkdir -p openwrt/package/luci-app-quickstart-mt5700
           cp -a "$GITHUB_WORKSPACE/luci-app-quickstart-mt5700-source/." \
             openwrt/package/luci-app-quickstart-mt5700/
-          grep -q 'PKG_VERSION:=0.1.11' \
+          grep -q 'PKG_VERSION:=0.1.12' \
             openwrt/package/luci-app-quickstart-mt5700/Makefile
 
       - name: Update feeds
@@ -126,7 +126,7 @@ jobs:
       - name: Upload package artifact
         uses: actions/upload-artifact@v4
         with:
-          name: luci-app-quickstart-mt5700-0.1.11-25.12-aarch64_generic
+          name: luci-app-quickstart-mt5700-0.1.12-25.12-aarch64_generic
           path: artifacts/25.12/*
           if-no-files-found: error
           retention-days: 7
