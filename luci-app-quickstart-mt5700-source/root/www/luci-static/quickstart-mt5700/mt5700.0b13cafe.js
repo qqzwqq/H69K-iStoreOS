@@ -11,8 +11,21 @@ function lineValue(raw, tag) {
 
 function parseOperator(result) {
   if (!result || !result.success || typeof result.data !== 'string') return '';
-  const match = result.data.match(/\+COPS:\s*\d+\s*,\s*\d+\s*,\s*"([^"]+)"/i);
-  return match ? match[1].trim() : '';
+  const match = result.data.match(/\\+COPS:\\s*\\d+\\s*,\\s*\\d+\\s*,\\s*(?:"([^"]+)"|([^,\\r\\n]+))/i);
+  return match ? String(match[1] || match[2] || '').trim() : '';
+}
+function carrierInfo(name) {
+  const value = String(name || '').trim();
+  const key = value.toLowerCase().replace(/[\\s_-]+/g, '');
+  if (/中国移动|china.?mobile|cmcc/i.test(value) || /^(46000|46002|46004|46007|46008)$/.test(key))
+    return { short: '移动', className: 'mobile' };
+  if (/中国联通|china.?unicom|cucc/i.test(value) || /^(46001|46006|46009|46010)$/.test(key))
+    return { short: '联通', className: 'unicom' };
+  if (/中国电信|china.?telecom|ctcc/i.test(value) || /^(46003|46005|46011)$/.test(key))
+    return { short: '电信', className: 'telecom' };
+  if (/中国广电|广电|broadnet|cbn/i.test(value) || key === '46015')
+    return { short: '广电', className: 'broadnet' };
+  return { short: '运营商', className: 'unknown' };
 }
 
 function parseSignal(signal) {
@@ -109,7 +122,7 @@ const Card = defineComponent({
     const data = ref({ usage: null, rate: null, signal: null, operator: null });
     const rateState = ref(null), down = ref(0), up = ref(0);
     const busy = ref(false), error = ref('');
-    let timer = null, ssbTimer = null, alive = true, requestBusy = false, ssbBusy = false;
+    let timer = null, alive = true, requestBusy = false;
     const signal = computed(() => parseSignal(data.value.signal || {}));
     const usage = computed(() => data.value.usage || {});
     const sourceLabel = computed(() => usage.value.source === 'modem' ? '模组 AT' : '物理网卡');
@@ -118,22 +131,6 @@ const Card = defineComponent({
       const end = Number(usage.value.now_ts) || Number(usage.value.last_ts) || 0;
       return start > 0 && end >= start ? fmtDuration(end - start) : '—';
     });
-
-    async function refreshSsb() {
-      if (ssbBusy || !alive) return;
-      ssbBusy = true;
-      try {
-        const result = await props.context.request('/ssb');
-        if (!alive) return;
-        if (result && result.success && result.ssb) {
-          data.value.signal = Object.assign({}, data.value.signal || {}, { ssb: result.ssb });
-        }
-      } catch (e) {
-        // SSB is supplemental telemetry; a failed beam read must not hide core signal/traffic data.
-      } finally {
-        ssbBusy = false;
-      }
-    }
 
     async function refresh() {
       if (requestBusy || !alive) return;
@@ -190,14 +187,11 @@ const Card = defineComponent({
         document.head.appendChild(styleLink);
       }
       refresh();
-      refreshSsb();
       timer = setInterval(refresh, 5000);
-      ssbTimer = setInterval(refreshSsb, 15000);
     });
     onUnmounted(() => {
       alive = false;
       if (timer) clearInterval(timer);
-      if (ssbTimer) clearInterval(ssbTimer);
       if (styleLink) styleLink.remove();
     });
     return () => {
@@ -206,6 +200,8 @@ const Card = defineComponent({
       const ssbValues = s.beams || Array(8).fill(null);
       const measured = ssbValues.filter(v => v !== null).length;
       const best = ssbValues.reduce((acc, v, i) => v !== null && (acc.value === null || v > acc.value) ? { index: i, value: v } : acc, { index: -1, value: null });
+      const operatorName = data.value.operator || '';
+      const carrier = carrierInfo(operatorName);
       if (props.context.form === 'summary') {
         return el('div', 'mt5700-summary', [
           el('div', 'mt5700-summary-top', [el('strong', '', 'MT5700 · ' + (data.value.operator || '运营商读取中') + ' · 实时 · ' + sourceLabel.value), el('span', s.connected ? 'mt5700-pill online' : 'mt5700-pill', s.connected ? '5G/蜂窝在线' : '未驻网')]),
@@ -218,7 +214,7 @@ const Card = defineComponent({
       }
       return el('section', 'mt5700-card', [
         el('header', 'mt5700-head', [
-          el('div', 'mt5700-head-title', [el('span', 'mt5700-mark', '5G'), el('div', '', [h('a', { class: 'mt5700-title-link', href: '/cgi-bin/luci/admin/modem/5g/status' }, 'MT5700 网络状态'), el('small', '', '5G 信号 · ' + (data.value.operator || '运营商读取中') + ' · 实时 · ' + sourceLabel.value)])]),
+          el('div', 'mt5700-head-title', [el('span', 'mt5700-mark', '5G'), el('div', '', [h('a', { class: 'mt5700-title-link', href: '/cgi-bin/luci/admin/modem/5g/status' }, 'MT5700 网络状态'), el('small', '', '5G 信号 · 实时 · ' + sourceLabel.value), el('div', 'mt5700-carrier', [el('span', 'mt5700-carrier-icon ' + carrier.className, carrier.short), el('span', 'mt5700-carrier-name', operatorName || '运营商读取中')])])]),
           el('span', s.connected ? 'mt5700-pill online' : 'mt5700-pill', s.connected ? '已连接' : (s.rat || '未驻网'))
         ]),
         el('section', 'mt5700-signal', [
