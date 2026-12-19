@@ -2,7 +2,7 @@ name: Build QuickStart MT5700 card package
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/quickstart-mwrt-dashboard]
     paths:
       - 'luci-app-quickstart-mt5700-source/**'
       - '.github/workflows/build-quickstart-mt5700-package.yml'
@@ -24,7 +24,7 @@ jobs:
       - name: Checkout package source
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.ref_name }}
 
       - name: Install build and syntax-check dependencies
         run: |
