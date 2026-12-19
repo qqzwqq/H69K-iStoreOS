@@ -189,13 +189,13 @@ jobs:
           test -s "$CARD_SOURCE/Makefile"
           test -s "$CARD_SOURCE/root/usr/share/quickstart/cards.d/mt5700.json"
           test -s "$CARD_SOURCE/root/usr/lib/lua/luci/controller/quickstart_mt5700.lua"
-          test -s "$CARD_SOURCE/root/www/luci-static/quickstart-mt5700/mt5700.0b13cafe.js"
-          grep -q 'PKG_VERSION:=0.1.8' "$CARD_SOURCE/Makefile"
+          test -s "$CARD_SOURCE/root/www/luci-static/quickstart-mt5700/mt5700.0b16cafe.js"
+          grep -q 'PKG_VERSION:=0.1.24' "$CARD_SOURCE/Makefile"
           python3 -m json.tool "$CARD_SOURCE/root/usr/share/quickstart/cards.d/mt5700.json" >/dev/null
           mkdir -p package/luci-app-quickstart-mt5700
           cp -a "$CARD_SOURCE/." package/luci-app-quickstart-mt5700/
           test -s package/luci-app-quickstart-mt5700/Makefile
-          echo "QuickStart MT5700 v0.1.8 independent card source prepared."
+          echo "QuickStart MT5700 v0.1.24 independent card source prepared."
 
       - name: "09.05 - Add DiskMan source and Simplified Chinese"
         shell: bash
