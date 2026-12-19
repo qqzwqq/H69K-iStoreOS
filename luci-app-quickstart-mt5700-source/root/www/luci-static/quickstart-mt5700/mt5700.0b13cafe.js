@@ -164,15 +164,35 @@ const Card = defineComponent({
         requestBusy = false;
       }
     }
+    async function toggleUsagePersist() {
+      if (busy.value || !alive) return;
+      const action = usage.value.persist ? 'persist_off' : 'persist_on';
+      busy.value = true;
+      error.value = '';
+      try {
+        const result = await props.context.request('/usage-control', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action })
+        });
+        if (result && result.success && result.usage) {
+          data.value.usage = result.usage;
+        } else throw new Error(result && result.error || '持久化设置失败');
+      } catch (e) { error.value = e.message || '持久化设置失败'; }
+      finally { busy.value = false; }
+    }
     async function resetUsage() {
       if (busy.value || !alive) return;
-      if (!window.confirm('确定清零 MT5700 本次使用量和峰值速率吗？')) return;
+      if (!window.confirm('确定清零 MT5700 本次使用量、峰值速率及持久化记录吗？')) return;
       busy.value = true;
+      error.value = '';
       try {
         const result = await props.context.request('/reset', { method: 'POST', body: '{}' });
-        if (result && result.success) {
+        if (result && result.success && result.usage) {
           data.value.usage = result.usage;
-          rateState.value = null; down.value = 0; up.value = 0;
+          rateState.value = null;
+          down.value = 0;
+          up.value = 0;
         } else throw new Error(result && result.error || '清零失败');
       } catch (e) { error.value = e.message || '清零失败'; }
       finally { busy.value = false; }
@@ -182,7 +202,7 @@ const Card = defineComponent({
       if (!document.querySelector('link[data-mt5700-quickstart-style]')) {
         styleLink = document.createElement('link');
         styleLink.rel = 'stylesheet';
-        styleLink.href = '/luci-static/quickstart-mt5700/mt5700.css?v=0.1.10';
+        styleLink.href = '/luci-static/quickstart-mt5700/mt5700.css?v=0.1.11';
         styleLink.dataset.mt5700QuickstartStyle = '1';
         document.head.appendChild(styleLink);
       }
@@ -236,7 +256,17 @@ const Card = defineComponent({
           }))
         ]),
         el('section', 'mt5700-traffic', [
-          el('div', 'mt5700-section-title', ['流量统计 · 实时 · ' + sourceLabel.value, el('button', 'mt5700-reset', busy.value ? '清零中…' : '持久化清零', { type: 'button', disabled: busy.value, onClick: resetUsage })]),
+          el('div', 'mt5700-section-title', '流量统计 · 实时 · ' + sourceLabel.value),
+          el('div', 'mt5700-usage-actions', [
+            el('button', 'mt5700-usage-action mt5700-persist' + (u.persist ? ' active' : ''), busy.value ? '处理中…' : (u.persist ? '关闭持久化' : '开启持久化'), {
+              type: 'button', disabled: busy.value, title: u.persist ? '关闭后只保留本次运行期间的统计，重启后不恢复' : '开启后使用量写入闪存，重启后仍保留',
+              onClick: toggleUsagePersist
+            }),
+            el('button', 'mt5700-usage-action mt5700-reset', busy.value ? '处理中…' : '清零', {
+              type: 'button', disabled: busy.value, title: '清零本次使用量、峰值，并同步清理持久化记录',
+              onClick: resetUsage
+            })
+          ]),
           el('div', 'mt5700-live-rates', [
             el('div', 'mt5700-rate down', [el('small', '', '实时下行'), el('strong', '', fmtRate(down.value))]),
             el('div', 'mt5700-rate up', [el('small', '', '实时上行'), el('strong', '', fmtRate(up.value))])
