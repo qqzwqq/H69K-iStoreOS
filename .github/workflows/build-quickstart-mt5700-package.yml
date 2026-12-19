@@ -46,10 +46,12 @@ jobs:
           python3 -m json.tool "$src/root/usr/share/quickstart/cards.d/mt5700.json" >/dev/null
           node --check "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b13cafe.js"
           luac5.1 -p "$src/root/usr/lib/lua/luci/controller/quickstart_mt5700.lua"
-          grep -q 'call("ssb")' "$src/root/usr/lib/lua/luci/controller/quickstart_mt5700.lua"
-          grep -q "function ssb()" "$src/root/usr/lib/lua/luci/controller/quickstart_mt5700.lua"
-          grep -q "request('/ssb')" "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b13cafe.js"
-          grep -q "setInterval(refreshSsb, 15000)" "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b13cafe.js"
+          grep -q 'AT\^NRSSBID?' "$src/root/usr/lib/lua/luci/controller/quickstart_mt5700.lua"
+          grep -q 'ssb = ssb' "$src/root/usr/lib/lua/luci/controller/quickstart_mt5700.lua"
+          grep -q 'signal.ssb' "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b13cafe.js"
+          grep -q 'function carrierInfo(name)' "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b13cafe.js"
+          grep -q 'mt5700-carrier-icon' "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b13cafe.js"
+          ! grep -q "request('/ssb')" "$src/root/www/luci-static/quickstart-mt5700/mt5700.0b13cafe.js"
 
       - name: Clone iStoreOS 25.12 source
         run: |
