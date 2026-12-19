@@ -77,6 +77,7 @@
 | `luci-app-fan-h69k` | H69K 风扇控制与温度管理 |
 | `luci-app-mt5700` | MT5700 模组管理及相关功能 |
 | `luci-app-quickstart-mt5700` | QuickStart 首页独立显示 MT5700 5G 信号与流量统计 |
+| `luci-app-quickstart-mwrt` | QuickStart 首页独立 MWRT 风格系统仪表盘（开发中） |
 | Docker / Dockerd | 容器运行环境与守护进程 |
 | `adguardhome` | AdGuard Home 核心程序 |
 | `luci-app-adguardhome` | AdGuard Home 管理界面 |
@@ -93,6 +94,14 @@
 - 为避免 SSB 重复 AT 读取，MT5700 fork 已加入 `AT^NRSSBID?` 的 15 秒 StateCache 规则；需同时构建并安装更新后的 MT5700 包。
 - 当前处于首版实现与构建验证阶段，尚未确认设备实测通过。
 
+
+### QuickStart MWRT 系统仪表盘（开发中）
+
+- 独立项目目录：`luci-app-quickstart-mwrt-source/`。
+- 目标是在 QuickStart 首页新增独立 MWRT 卡片，点击后打开完整 MWRT 风格仪表盘；不替换 iStoreOS 原生首页。
+- 卡片通过 QuickStart 首页布局编辑器添加或移除；移除仅隐藏卡片，不卸载插件，MT5700 卡片保持独立。
+- 计划复用 H69K/iStoreOS 与 MT5700 的只读状态数据，不修改网络、防火墙、WAN、路由或转发配置。
+- 当前已建立源码项目骨架和移植/验收文档；MWRT 固件原版前端资源仍待成功解包提取，当前不是可安装版本。
 
 ### 插件集成方式
 

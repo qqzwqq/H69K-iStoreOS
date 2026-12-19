@@ -1,0 +1,7 @@
+Package: luci-app-quickstart-mwrt
+Version: 0.1.0-1
+Depends: libc, luci-base, luci-lua-runtime
+Section: luci
+Architecture: all
+Maintainer: H69K Community
+Description: Independent MWRT-style read-only system dashboard card for QuickStart
