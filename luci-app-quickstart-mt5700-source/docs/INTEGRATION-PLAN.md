@@ -21,9 +21,9 @@
 | 显示字段 | MT5700 来源 |
 |---|---|
 | RSRP / RSRQ / SINR / 制式 / PCI | `mt5700.at` 的 `AT^MONSC`，缺值时才回退 `AT^HCSQ?` |
-| SSB 0–7 / 最强波束 / 实测数 | `mt5700.at` 的 `AT^NRSSBID?` |
+| SSB 0–7 / 最强波束 / 实测数 | `mt5700.at` 的 `AT^NRSSBID?`，独立 15 秒轮询 |
 | 累计 下行 / 上行 / 峰值 / 起始时间 | `mt5700.usage`，Rust UsageTracker |
-| 连接时长 | `mt5700.at` 的 `AT^DSFLOWQRY`，按原插件格式将首字段作为十六进制秒数 |
+| 连接时长 | `mt5700.usage` 的 `start_ts / now_ts`，与上游 UsageTracker 统计周期一致 |
 | 实时速率 | `mt5700.netrate`，按两次 sysfs 计数器差计算 |
 | 清零 | `mt5700.usage_ctl`，动作 `reset` |
 
@@ -32,7 +32,9 @@
 - `AT^MONSC`、`AT^HFREQINFO?`、`AT^HCSQ?` 已在 MT5700 StateCache 白名单中。
 - 已在用户维护的 `qqzwqq/luci-app-mt5700` fork 中为 `AT^NRSSBID?` 增加 15 秒 StateCache 规则（interval=15s、freshness=2、active=2），并更新缓存规则数量与节流单测；提交 `1095f7da`。
 - MT5700 包 `PKG_RELEASE` 已提升为 r2；需构建并安装包含该缓存补丁的 MT5700 更新包，才能让卡片与原状态页共享 SSB 缓存。
-- QuickStart 卡片每 5 秒读取界面数据，SSB 每 15 秒读取一次；不启动自己的常驻 AT 轮询。
+- QuickStart 卡片核心信号/流量每 5 秒读取；`AT^NRSSBID?` 通过独立 `/ssb` API 每 15 秒读取一次，与上游 `network_status.js` 的 `SSB_POLL_EVERY = 3`（每 3 轮约 15 秒）保持一致。
+- 上游 v2.2.0 起采用 Rust/Tokio 常驻后端，rpcd ucode 插件仍保留 `mt5700.at`、`mt5700.usage`、`mt5700.netrate`、`mt5700.usage_ctl` 兼容入口；QuickStart 卡片只调用这些只读/受限动作，不自行连接串口或启动后台守护进程。
+- 上游 v2.2.1（main `9693ac817aa9b09824dc781264004ec6458ed7dd`）为短信中心 UI 维护版本，未改变上述卡片依赖的 RPC 方法与 UsageSnapshot 字段。
 
 ## 验收条件
 
