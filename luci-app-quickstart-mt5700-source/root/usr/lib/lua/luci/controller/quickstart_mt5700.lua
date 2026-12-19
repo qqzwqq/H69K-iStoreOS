@@ -37,6 +37,8 @@ end
 function index()
 	entry({"admin", "services", "quickstart-mt5700", "card", "snapshot"},
 		call("snapshot"), nil).leaf = true
+	entry({"admin", "services", "quickstart-mt5700", "card", "ssb"},
+		call("ssb"), nil).leaf = true
 	entry({"admin", "services", "quickstart-mt5700", "card", "reset"},
 		call("reset"), nil).leaf = true
 	entry({"admin", "services", "quickstart-mt5700", "card", "usage-control"},
@@ -74,11 +76,6 @@ function snapshot()
 		hcsq = at(conn, "AT^HCSQ?")
 	end
 
-	-- Always include SSB in the snapshot. Some QuickStart host runtimes normalize
-	-- request URLs and drop query strings, so gating this RPC on ?ssb=1 can
-	-- silently leave the card with 0/8 beams. MT5700's StateCache handles reuse.
-	local ssb, ssb_err = at(conn, "AT^NRSSBID?")
-
 	conn:close()
 	return write_json({
 		success = true,
@@ -88,11 +85,32 @@ function snapshot()
 		rate_error = rate_err,
 		signal = {
 			monsc = monsc,
-			hcsq = hcsq,
-			ssb = ssb
-		},
-		ssb_error = ssb_err
+			hcsq = hcsq
+		}
 	})
+end
+
+-- 与上游 MT5700 网络状态页保持一致：NRSSBID 是较长的遥测应答，
+-- 独立按 15 秒周期读取，不跟随 5 秒的常规快照轮询。
+function ssb()
+	if http.getenv("REQUEST_METHOD") ~= "GET" then
+		return write_json({ success = false, error = "method_not_allowed" }, 405)
+	end
+
+	local conn = ubus.connect()
+	if not conn then
+		return write_json({ success = false, error = "ubus_unavailable" }, 503)
+	end
+
+	local result, err = at(conn, "AT^NRSSBID?")
+	conn:close()
+	if not result or result.success == false then
+		return write_json({
+			success = false,
+			error = err or (result and result.error) or "ssb_unavailable"
+		}, 503)
+	end
+	return write_json({ success = true, ssb = result })
 end
 
 function reset()
