@@ -576,9 +576,24 @@ jobs:
           echo "===== Prepare upstream AdGuardHome source ====="
           make package/feeds/packages/adguardhome/prepare
 
-          echo "===== Build OpenWrt's Go host compiler explicitly ====="
-          # Go is a host package dependency, not part of make toolchain/install.
-          # Build it before running the dependency preflight below.
+          echo "===== Pin the OpenWrt default Go host toolchain to 1.27 ====="
+          GO_VALUES="feeds/packages/lang/golang/golang-values.mk"
+          test -s "$GO_VALUES" || { echo "::error::Pinned OpenWrt Go values file is missing"; exit 1; }
+          if grep -q '^GO_DEFAULT_VERSION:=' "$GO_VALUES"; then
+            sed -i 's/^GO_DEFAULT_VERSION:=.*/GO_DEFAULT_VERSION:=1.27/' "$GO_VALUES"
+          else
+            printf '\\nGO_DEFAULT_VERSION:=1.27\\n' >> "$GO_VALUES"
+          fi
+          grep -qx 'GO_DEFAULT_VERSION:=1.27' "$GO_VALUES" || {
+            echo "::error::Failed to pin OpenWrt default Go version to 1.27"
+            exit 1
+          }
+          echo "Pinned GO_DEFAULT_VERSION:"
+          grep '^GO_DEFAULT_VERSION:=' "$GO_VALUES"
+
+          echo "===== Build OpenWrt's Go 1.27 host compiler explicitly ====="
+          # Build the versioned host package first, then the generic host alias.
+          make package/feeds/packages/golang1.27/host/compile -j2 V=s 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
           make package/feeds/packages/golang/host/compile -j2 V=s 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
 
           AGH_DIR="$(find build_dir/target-aarch64_generic_musl -maxdepth 1 -type d -name 'AdGuardHome-*' -print -quit)"
