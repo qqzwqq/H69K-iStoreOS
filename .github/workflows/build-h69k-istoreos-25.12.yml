@@ -97,6 +97,30 @@ jobs:
           echo "===== Confirm H69K device definition ====="
           grep -R -n -E 'hinlink_opc-h6xk|hinlink,opc-h69k' openwrt/target/linux/rockchip
 
+      - name: "06.1 - Skip obsolete Rockchip USB-DP defer-probe patch"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd openwrt
+          PATCH="target/linux/rockchip/patches-6.12/311-phy-rockchip-usbdp-fix-defer-probe.patch"
+          DRIVER="target/linux/rockchip/files-6.12/drivers/phy/rockchip/phy-rockchip-usbdp.c"
+          # Linux 6.12.122 already propagates negative clk_bulk_get_all() errors,
+          # including -EPROBE_DEFER. The old downstream patch assumes the older
+          # < 1 check and no longer applies; remove it only after verifying the
+          # upstream implementation is already present.
+          if [ -f "$PATCH" ]; then
+            if [ -f "$DRIVER" ] && grep -Fq 'if (udphy->num_clks < 0)' "$DRIVER" &&
+               grep -Fq 'return udphy->num_clks;' "$DRIVER"; then
+              rm "$PATCH"
+              echo "Removed obsolete patch: Linux 6.12.122 already propagates negative clock errors."
+            else
+              echo "::error::Rockchip USB-DP patch is present but upstream error propagation could not be verified."
+              exit 1
+            fi
+          else
+            echo "Obsolete Rockchip USB-DP patch is absent; nothing to remove."
+          fi
+
       - name: "06.1 - Add native MT5700 USB ID to option driver"
         shell: bash
         run: |
