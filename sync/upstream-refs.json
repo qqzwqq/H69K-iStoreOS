@@ -12,7 +12,7 @@
     "25.12": {
       "upstream_branch": "istoreos-25.12",
       "project_branch": "build-25.12",
-      "discovered_sha": "b135d7958e143cdca1e96b60eba3f8e841ac7d67",
+      "discovered_sha": "db43fe325d6b4d3e61877392ca0c6b6e9f42223e",
       "synced_sha": null,
       "review_from_sha": "6575c302154ca788e0983a1652a7ba5eeedcafc3"
     }
