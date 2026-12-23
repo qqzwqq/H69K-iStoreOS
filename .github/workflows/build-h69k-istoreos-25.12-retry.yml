@@ -1,0 +1,18 @@
+name: 手动重建 H69K iStoreOS 25.12
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: h69k-istoreos-25.12-manual
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: 构建 H69K iStoreOS 25.12（Go 1.27）
+    uses: qqzwqq/H69K-iStoreOS/.github/workflows/build-h69k-istoreos-25.12.yml@build-25.12
+    permissions:
+      contents: write
