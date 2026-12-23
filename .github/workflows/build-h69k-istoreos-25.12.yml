@@ -147,6 +147,16 @@ jobs:
 
           ./scripts/feeds update -a
 
+          # Use a pinned upstream Go 1.27 package set, including its helpers.
+          GO_FEED_REV=83f6033b0e898223e8668f981b3d7712ca88a00f
+          GO_FEED_DIR="$RUNNER_TEMP/openwrt-go-feed"
+          git init "$GO_FEED_DIR"
+          git -C "$GO_FEED_DIR" remote add origin https://github.com/openwrt/packages.git
+          git -C "$GO_FEED_DIR" fetch --depth=1 origin "$GO_FEED_REV"
+          rm -rf feeds/packages/lang/golang
+          git -C "$GO_FEED_DIR" archive FETCH_HEAD lang/golang | tar -x -C feeds/packages
+          ./scripts/feeds update -i packages
+
           # Pin the exact canonical feed revisions used by official QuickStart 0.17.1-rc20261028-r2.
           # feeds update may create shallow clones at the current branch tip. Fetch each
           # pinned commit explicitly so its commit AND tree objects are present before checkout.
@@ -576,11 +586,12 @@ jobs:
           test -s "$AGH_DIR/go.mod" || { echo "::error::AdGuardHome go.mod is missing"; exit 1; }
 
           echo "===== Verify upstream Go toolchain and pinned dependency ====="
-          grep -qx 'go 1.26.6' "$AGH_DIR/go.mod" || {
-            echo "::error::Unexpected AdGuardHome Go version requirement"
-            grep '^go ' "$AGH_DIR/go.mod"
+          GO_REQUIRED="$(awk '$1 == "go" {print $2; exit}' "$AGH_DIR/go.mod")"
+          [[ "$GO_REQUIRED" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || {
+            echo "::error::Invalid AdGuardHome Go requirement: $GO_REQUIRED"
             exit 1
           }
+          echo "AdGuardHome requires Go $GO_REQUIRED"
           grep -Eq '^[[:space:]]+github.com/google/go-cmp v0.7.0$' "$AGH_DIR/go.mod" || {
             echo "::error::Unexpected google/go-cmp version in upstream go.mod"
             grep 'github.com/google/go-cmp' "$AGH_DIR/go.mod" || true
@@ -592,7 +603,7 @@ jobs:
           # OpenWrt's golang-package.mk adds:
           #   $(STAGING_DIR_HOSTPKG)/lib/go-$(GO_HOST_VERSION)/bin
           # Do not hard-code a shortened Go version (for example go-1.26).
-          for candidate in staging_dir/hostpkg/lib/go-*/bin/go \
+          for candidate in staging_dir/hostpkg/lib/go-1.27/bin/go staging_dir/hostpkg/lib/go-*/bin/go \
                            staging_dir/hostpkg/bin/go \
                            staging_dir/host/bin/go; do
             if [ -x "$candidate" ]; then
@@ -615,13 +626,9 @@ jobs:
             echo "::error::Cannot parse OpenWrt host Go version: $GO_VERSION_OUTPUT"
             exit 1
           fi
-          IFS=. read -r GO_MAJOR GO_MINOR GO_PATCH <<< "$GO_VERSION"
           echo "Detected OpenWrt host Go version: $GO_VERSION"
-          # AdGuardHome's go.mod requires Go 1.26.6; newer patch releases
-          # (for example the upstream feed's Go 1.26.9) are compatible.
-          if (( GO_MAJOR < 1 || (GO_MAJOR == 1 && GO_MINOR < 26) || \
-                (GO_MAJOR == 1 && GO_MINOR == 26 && GO_PATCH < 6) )); then
-            echo "::error::AdGuardHome requires Go >= 1.26.6; found $GO_VERSION"
+          if [ "$(printf '%s\n' "$GO_REQUIRED" "$GO_VERSION" | sort -V | head -n1)" != "$GO_REQUIRED" ]; then
+            echo "::error::AdGuardHome requires Go >= $GO_REQUIRED; found $GO_VERSION"
             exit 1
           fi
 
