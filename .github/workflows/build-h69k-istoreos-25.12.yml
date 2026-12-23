@@ -582,7 +582,7 @@ jobs:
           if grep -q '^GO_DEFAULT_VERSION:=' "$GO_VALUES"; then
             sed -i 's/^GO_DEFAULT_VERSION:=.*/GO_DEFAULT_VERSION:=1.27/' "$GO_VALUES"
           else
-            printf '\\nGO_DEFAULT_VERSION:=1.27\\n' >> "$GO_VALUES"
+            printf '\nGO_DEFAULT_VERSION:=1.27\n' >> "$GO_VALUES"
           fi
           grep -qx 'GO_DEFAULT_VERSION:=1.27' "$GO_VALUES" || {
             echo "::error::Failed to pin OpenWrt default Go version to 1.27"
