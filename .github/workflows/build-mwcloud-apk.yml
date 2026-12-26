@@ -85,7 +85,7 @@ jobs:
             package/app-meta-mwcloud/logo.png
 
           echo "MWRT package source files:"
-          find package/mwcloud package/luci-app-mwcloud package/app-meta-mwcloud -type f -printf '%p (%s bytes)\\n' | sort
+          find package/mwcloud package/luci-app-mwcloud package/app-meta-mwcloud -type f -printf '%p (%s bytes)\n' | sort
 
       - name: Configure H69K ARM64 APK package build
         shell: bash
