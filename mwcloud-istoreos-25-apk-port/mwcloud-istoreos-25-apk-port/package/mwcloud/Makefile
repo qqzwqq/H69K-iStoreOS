@@ -9,6 +9,10 @@ PKGARCH:=aarch64_generic
 
 include $(INCLUDE_DIR)/package.mk
 
+# This package only installs prebuilt ARM64 binaries and static web/UI files.
+# Do not run the default source compilation step (there is no upstream Makefile).
+Build/Compile:=:
+
 define Package/mwcloud
   SECTION:=net
   CATEGORY:=Network
