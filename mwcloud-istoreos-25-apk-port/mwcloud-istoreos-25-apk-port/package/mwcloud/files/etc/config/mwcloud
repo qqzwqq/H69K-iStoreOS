@@ -1,0 +1,7 @@
+config cloud 'main'
+	# 云远程访问总开关。默认关闭：关闭时设备上没有任何云连接、没有 FRP、没有额外 MQTT 桥接
+	option enabled '0'
+	# 云平台地址；留空则沿用在线更新的服务器(mwrt_ota.main.server)
+	option server ''
+	# 设备 Web 管理口(远程会话只映射这一个本机端口)
+	option web_port '80'

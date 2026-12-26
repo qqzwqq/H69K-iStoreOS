@@ -1,0 +1,311 @@
+#!/bin/sh
+# MWRT 统一 FRP 租约管理器(s283)。故障报修(repair)与云远程会话(cloud)共用，设备上同一时刻只允许一个 frpc。
+#
+#   start <owner> <id> <conf> <lease秒> <max秒>   取得租约并拉起 frpc；已被另一方占用返回 3 并打印 busy:<owner>
+#   stop  <owner|any> [原因]                      只结束自己名下的 frpc；别人的租约不动(返回 3)
+#   renew <owner> <id> <lease秒>                  续租(不能超过最长运行时间)；租约不是它的返回 1
+#   alive <owner> [id]                            该 owner(及 id)名下的 frpc 是否在跑(退出码 0=在跑)
+#   status                                        输出 JSON
+#   reap                                          孤儿清理：监督进程已死的残留租约、脱离管理的 frpc
+#
+# 设计要点：
+#  * 平时设备上没有任何 frpc，也没有常驻进程。只有 start 之后才有一个"监督进程"，frpc 结束它就退出；
+#  * 全部计时用 /proc/uptime(单调时钟)，板子没有 RTC、开机后 NTP 会让 date 跳变，不能用墙钟；
+#  * 本地看门狗：监督进程自己盯 租约到期 / 最长运行时间 / stop 标记，与 MQTT、云端是否可达无关；
+#    frpc 本身再套 timeout，即使监督进程被 SIGKILL，frpc 也不会超过最长运行时间；
+#  * 配置文件只存在于 tmpfs(0600)，frpc 结束就删，不进 flash；
+#  * 不用 killall：只按 pid 文件 + /proc/<pid>/cmdline 核对后结束，绝不误杀别人的 frpc。
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+# MWRT_FRP_* 只给本机自测用(指向假 frpc/临时目录)，设备上不设置
+RUN=${MWRT_FRP_RUN:-/tmp/mwrt-frp}
+FRPC=${MWRT_FRP_FRPC:-/usr/bin/frpc}
+TIMEOUT=${MWRT_FRP_TIMEOUT:-/usr/libexec/mwrt-cloud/timeout}
+SELF=${MWRT_FRP_SELF:-/usr/libexec/mwrt-frp}
+LOCK=$RUN/lock
+LAST=$RUN/last
+MAXRUN_CAP=86400
+# 旧版报修脚本把配置放在这里，孤儿清理要认得这些残留 frpc
+LEGACY_CONF_DIRS="/tmp/mwrt-repair/"
+
+mkdir -p "$RUN" 2>/dev/null
+chmod 700 "$RUN" 2>/dev/null
+
+up() {
+	local u
+	read -r u _ < /proc/uptime 2>/dev/null
+	echo "${u%%.*}"
+}
+
+num() {
+	case "$1" in ''|*[!0-9]*) echo 0 ;; *) echo "$1" ;; esac
+}
+
+# 判断 pid 的命令行是否含关键字，防 pid 复用误杀。不用 pgrep -f(会匹配到调用者自己的 sh -c)
+pid_is() {
+	[ -n "$1" ] && [ -r "/proc/$1/cmdline" ] || return 1
+	tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null | grep -q "$2"
+}
+
+get() {
+	sed -n "s/^$1=//p" "$LOCK/state" 2>/dev/null | head -n1
+}
+
+sup_alive() {
+	local p
+	p=$(cat "$LOCK/sup.pid" 2>/dev/null)
+	pid_is "$p" 'mwrt-frp.*_sup'
+}
+
+frpc_pid_alive() {
+	local p
+	p=$(cat "$LOCK/frpc.pid" 2>/dev/null)
+	[ -n "$p" ] && kill -0 "$p" 2>/dev/null && pid_is "$p" 'frpc'
+}
+
+valid_owner() {
+	case "$1" in repair|cloud) return 0 ;; *) return 1 ;; esac
+}
+
+valid_id() {
+	case "$1" in ''|*[!A-Za-z0-9_-]*) return 1 ;; esac
+	[ ${#1} -le 40 ]
+}
+
+note_last() {
+	# owner id 原因 结束时的 uptime；只留最后一条
+	umask 077
+	printf '%s %s %s %s\n' "$1" "$2" "$3" "$(up)" > "$LAST.tmp" 2>/dev/null && mv -f "$LAST.tmp" "$LAST"
+}
+
+kill_frpc_pid() {
+	local p=$1 i=0
+	[ -n "$p" ] && pid_is "$p" 'frpc' || return 0
+	kill "$p" 2>/dev/null
+	while [ $i -lt 10 ] && kill -0 "$p" 2>/dev/null; do sleep 1; i=$((i + 1)); done
+	kill -0 "$p" 2>/dev/null && kill -9 "$p" 2>/dev/null
+	return 0
+}
+
+# 清掉租约目录(含配置)。只在监督进程已不在时才可调用
+drop_lock() {
+	rm -rf "$LOCK" 2>/dev/null
+}
+
+# 残留租约(监督进程已死)：杀掉它名下的 frpc、删配置、记一条结束原因
+reap_stale() {
+	[ -d "$LOCK" ] || return 0
+	sup_alive && return 0
+	kill_frpc_pid "$(cat "$LOCK/frpc.pid" 2>/dev/null)"
+	note_last "$(get owner)" "$(get id)" orphan
+	drop_lock
+	logger -t mwrt-frp "清理残留的 FRP 租约(监督进程已不在)"
+}
+
+# 脱离管理的 frpc(旧版报修脚本留下的、监督进程被杀后的残留)：配置路径在 RUN 或旧报修目录下才动
+reap_strays() {
+	local p c own conf
+	# 有活着的租约时它名下的 frpc(timeout + 子进程)都是受管的，一个都不动
+	[ -d "$LOCK" ] && sup_alive && return 0
+	own=$(cat "$LOCK/frpc.pid" 2>/dev/null)
+	for p in $(ls /proc 2>/dev/null | grep -E '^[0-9]+$'); do
+		[ "$p" = "$own" ] && continue
+		[ -r "/proc/$p/cmdline" ] || continue
+		c=$(tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null)
+		case "$c" in
+			*frpc*" -c "*) ;;
+			*) continue ;;
+		esac
+		# 只认真正的 frpc 可执行文件(argv0 或 timeout 的参数里)，且配置在受管目录
+		case "$c" in "$FRPC "*|*"/frpc "*|"frpc "*|*"timeout "*frpc*) ;; *) continue ;; esac
+		conf=${c#* -c }; conf=${conf%% *}
+		case "$conf" in
+			"$RUN"/*) ;;
+			*) local ok=0 d; for d in $LEGACY_CONF_DIRS; do case "$conf" in "$d"*) ok=1 ;; esac; done
+			   [ "$ok" = 1 ] || continue ;;
+		esac
+		# timeout 包着的 frpc 是 timeout 的子进程：只杀 timeout 这一层，子进程随之结束；没包的直接杀
+		kill "$p" 2>/dev/null
+		logger -t mwrt-frp "结束脱离管理的 frpc(pid $p)"
+	done
+}
+
+# ---------------------------------------------------------------------------------------
+do_start() {
+	local owner=$1 id=$2 conf=$3 lease=$4 max=$5 now o i
+	valid_owner "$owner" || { echo "error:owner" >&2; return 2; }
+	valid_id "$id" || { echo "error:id" >&2; return 2; }
+	[ -f "$conf" ] && [ ! -L "$conf" ] || { echo "error:conf" >&2; return 2; }
+	[ -x "$FRPC" ] || { echo "error:no_frpc" >&2; return 4; }
+	lease=$(num "$lease"); max=$(num "$max")
+	[ "$max" -ge 1 ] || { echo "error:max" >&2; return 2; }
+	[ "$max" -le $MAXRUN_CAP ] || max=$MAXRUN_CAP
+	[ "$lease" -ge 1 ] && [ "$lease" -le "$max" ] || lease=$max
+
+	reap_stale
+	if ! mkdir "$LOCK" 2>/dev/null; then
+		# 租约已被占用：同一 owner、同一 id 且还活着 = 幂等成功；其余一律 busy，不抢、不动对方
+		if sup_alive && [ "$(get owner)" = "$owner" ] && [ "$(get id)" = "$id" ]; then
+			echo ok:already
+			return 0
+		fi
+		o=$(get owner)
+		echo "busy:${o:-unknown}"
+		return 3
+	fi
+	chmod 700 "$LOCK"
+	umask 077
+	cp "$conf" "$LOCK/frpc.toml" 2>/dev/null || { drop_lock; echo "error:conf" >&2; return 2; }
+	now=$(up)
+	{
+		printf 'owner=%s\nid=%s\nstart=%d\nmax=%d\nlease_until=%d\n' "$owner" "$id" "$now" "$max" $((now + lease))
+	} > "$LOCK/state"
+	# 监督进程：exec 之后 $! 就是它自己的 pid(命令行含 mwrt-frp _sup，供 pid_is 核对)
+	( exec "$SELF" _sup ) </dev/null >/dev/null 2>&1 &
+	echo $! > "$LOCK/sup.pid"
+	# 等监督进程真的起来(最多 3 秒)，起不来就回滚，避免留下无人看管的租约
+	i=0
+	while [ $i -lt 6 ]; do
+		sup_alive && break
+		sleep 1 2>/dev/null; i=$((i + 1))
+	done
+	if ! sup_alive; then
+		drop_lock
+		echo "error:supervisor" >&2
+		return 5
+	fi
+	logger -t mwrt-frp "FRP 租约已建立: $owner"
+	echo "ok:started"
+	return 0
+}
+
+# 监督进程主体(只由 start 通过 exec 调用)
+do_sup() {
+	local start max lease_until deadline now remain owner id fp fails=0 born reason= nap
+	owner=$(get owner); id=$(get id)
+	start=$(num "$(get start)"); max=$(num "$(get max)")
+	deadline=$((start + max))
+	FP=
+	trap 'reason=${reason:-stopped}; stop_now=1' TERM INT HUP
+	stop_now=
+	while :; do
+		[ -n "$stop_now" ] && break
+		now=$(up)
+		[ -f "$LOCK/stop" ] && { reason=${reason:-stopped}; break; }
+		[ "$now" -ge "$deadline" ] && { reason=max_runtime; break; }
+		lease_until=$(num "$(get lease_until)")
+		[ "$now" -ge "$lease_until" ] && { reason=lease_expired; break; }
+		if [ -z "$FP" ] || ! kill -0 "$FP" 2>/dev/null; then
+			if [ -n "$FP" ]; then
+				# frpc 退出了(登录被拒/网络断)：存活不到 15 秒算快速失败，连续 8 次放弃，让上层决定是否重来
+				wait "$FP" 2>/dev/null
+				if [ $((now - born)) -lt 15 ]; then fails=$((fails + 1)); else fails=0; fi
+				FP=
+				if [ "$fails" -ge 8 ]; then reason=frpc_failed; break; fi
+				nap=$((fails * 5)); [ "$nap" -gt 20 ] && nap=20
+				[ "$nap" -gt 0 ] && { sleep "$nap" & wait $!; continue; }
+			fi
+			remain=$((deadline - now))
+			[ "$remain" -lt 1 ] && { reason=max_runtime; break; }
+			# timeout 兜底：监督进程万一被 SIGKILL，frpc 也不会活过最长运行时间
+			"$TIMEOUT" "$remain" "$FRPC" -c "$LOCK/frpc.toml" >/dev/null 2>&1 &
+			FP=$!
+			born=$now
+			echo "$FP" > "$LOCK/frpc.pid"
+		fi
+		sleep 2 &
+		wait $!
+	done
+	[ -n "$FP" ] && kill_frpc_pid "$FP"
+	note_last "$owner" "$id" "${reason:-stopped}"
+	# 监督进程自己清场：删配置、删租约目录。先删 sup.pid，别让 stop 的等待循环误判
+	rm -f "$LOCK/frpc.toml" "$LOCK/frpc.pid" "$LOCK/sup.pid"
+	rm -rf "$LOCK"
+	logger -t mwrt-frp "FRP 租约结束: $owner ${reason:-stopped}"
+	exit 0
+}
+
+do_stop() {
+	local owner=$1 reason=${2:-stopped} o i p
+	[ -d "$LOCK" ] || { reap_strays; echo ok:idle; return 0; }
+	o=$(get owner)
+	if ! sup_alive; then
+		reap_stale
+		echo ok:idle
+		return 0
+	fi
+	if [ "$owner" != any ] && [ "$owner" != "$o" ]; then
+		echo "busy:$o"
+		return 3
+	fi
+	: > "$LOCK/stop"
+	p=$(cat "$LOCK/sup.pid" 2>/dev/null)
+	pid_is "$p" 'mwrt-frp.*_sup' && kill "$p" 2>/dev/null
+	i=0
+	while [ $i -lt 14 ] && [ -d "$LOCK" ]; do sleep 1; i=$((i + 1)); done
+	if [ -d "$LOCK" ]; then
+		# 监督进程没响应：强制收尾(先杀 frpc 再删租约)
+		kill_frpc_pid "$(cat "$LOCK/frpc.pid" 2>/dev/null)"
+		pid_is "$p" 'mwrt-frp.*_sup' && kill -9 "$p" 2>/dev/null
+		note_last "$o" "$(get id)" "force:$reason"
+		drop_lock
+	fi
+	echo ok:stopped
+	return 0
+}
+
+do_renew() {
+	local owner=$1 id=$2 lease=$3 now start max deadline until
+	[ -d "$LOCK" ] && sup_alive || return 1
+	[ "$(get owner)" = "$owner" ] && [ "$(get id)" = "$id" ] || return 1
+	lease=$(num "$lease"); [ "$lease" -ge 1 ] || return 2
+	now=$(up)
+	start=$(num "$(get start)"); max=$(num "$(get max)")
+	deadline=$((start + max))
+	until=$((now + lease))
+	[ "$until" -gt "$deadline" ] && until=$deadline
+	[ "$until" -le "$now" ] && return 1
+	umask 077
+	sed "s/^lease_until=.*/lease_until=$until/" "$LOCK/state" > "$LOCK/state.tmp" 2>/dev/null && mv -f "$LOCK/state.tmp" "$LOCK/state"
+	echo "ok:$((deadline - now))"
+	return 0
+}
+
+do_alive() {
+	local owner=$1 id=$2
+	[ -d "$LOCK" ] && sup_alive && frpc_pid_alive || return 1
+	[ "$(get owner)" = "$owner" ] || return 1
+	[ -z "$id" ] || [ "$(get id)" = "$id" ] || return 1
+	return 0
+}
+
+do_status() {
+	local st=idle owner= id= fr=false lease=0 maxl=0 now last
+	now=$(up)
+	if [ -d "$LOCK" ] && sup_alive; then
+		st=running; owner=$(get owner); id=$(get id)
+		frpc_pid_alive && fr=true
+		lease=$(( $(num "$(get lease_until)") - now )); [ "$lease" -lt 0 ] && lease=0
+		maxl=$(( $(num "$(get start)") + $(num "$(get max)") - now )); [ "$maxl" -lt 0 ] && maxl=0
+	fi
+	last=$(cat "$LAST" 2>/dev/null)
+	printf '{"state":"%s","owner":"%s","id":"%s","frpc":%s,"lease_left":%d,"max_left":%d,"last":"%s"}\n' \
+		"$st" "$owner" "$id" "$fr" "$lease" "$maxl" "$(printf '%s' "$last" | tr -c 'A-Za-z0-9 _:.-' '_')"
+}
+
+do_reap() {
+	reap_stale
+	[ -d "$LOCK" ] || reap_strays
+	echo ok
+}
+
+case "$1" in
+	start) do_start "$2" "$3" "$4" "$5" "$6" ;;
+	stop)  do_stop "${2:-any}" "$3" ;;
+	renew) do_renew "$2" "$3" "$4" ;;
+	alive) do_alive "$2" "$3" ;;
+	status) do_status ;;
+	reap)  do_reap ;;
+	_sup)  do_sup ;;
+	*) echo "用法: $0 start|stop|renew|alive|status|reap" >&2; exit 2 ;;
+esac

@@ -1,0 +1,23 @@
+{
+  "name": "mwcloud",
+  "title": "MWRT 云远程访问",
+  "title_en": "MWRT Cloud Remote",
+  "entry": "/cgi-bin/luci/admin/services/mwcloud",
+  "author": "Mwrt / iStoreOS offline port",
+  "version": "1.0-r3",
+  "release": 3,
+  "arch": [
+    "aarch64_generic"
+  ],
+  "description": "MWRT 云远程访问：iStoreOS 25.12 APK 适配版，支持一次性绑定码与按需 TLS FRP 远程管理。",
+  "description_en": "MWRT cloud remote access adapted for iStoreOS 25.12 APK; one-time bind code and on-demand TLS FRP remote access.",
+  "tags": [
+    "net",
+    "service"
+  ],
+  "depends": [
+    "mwcloud",
+    "luci-app-mwcloud"
+  ],
+  "uci": ""
+}

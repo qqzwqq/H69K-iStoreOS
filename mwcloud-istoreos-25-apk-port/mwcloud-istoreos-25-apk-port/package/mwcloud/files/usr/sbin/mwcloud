@@ -1,0 +1,878 @@
+#!/bin/sh
+# MWRT 云连接(s283)：设备端控制代理。
+#   run                 procd 常驻入口：登记身份、定期向云端报到(兜底轮询)、对账会话
+#   mqttd               procd 常驻入口：MQTT 快速通道(mosquitto_sub/pub 独立客户端，不依赖 NROS 与本机 broker)
+#   cmd                 处理一条 MQTT 控制命令(JSON 从标准输入读；由 mqttd 调用，立即后台处理后返回)
+#   status             输出 JSON(给页面；纯本地读取，不联网)
+#   hello               立即向云端报到一次
+#   bind-code           向云端申请一次性绑定码(JSON)
+#   unbind              解除绑定并结束云远程会话
+#   stop-session        立即结束当前云远程会话
+#   enable | disable    开关云连接(写 UCI、通知云端、结束会话)
+#   start-session <sid> <req> <nonce|->   内部：领取并拉起 FRP(后台 worker)
+#
+# 安全模型(与服务端 sessions.py/control.py 同一套规则)：
+#  * 设备身份 = 云端登记时发的随机 device_id + 256 位 secret，secret 只存本机 /etc/mwcloud(0600)；
+#  * MQTT 命令只是"门铃"：HMAC-SHA256 签名 + 目标设备 + 密钥代次 + 签发/过期时间 + 一次性 nonce，
+#    验过之后也不直接开 FRP，而是用设备凭据走 HTTPS 向云端 claim；云端核对会话仍有效才会下发 FRP 凭据；
+#  * 过期判断用"云端时间 + 单调时钟"估算，不信板子的墙钟(板子无 RTC，开机后会跳变)；
+#  * 每条命令按 sid+nonce 去重，同一会话同一时刻只处理一次；重连/重发/延迟到达都幂等；
+#  * FRP 一律经 mwrt-frp(与故障报修共用租约)，忙则如实回报 busy，不抢报修的 frpc；
+#  * 日志只记事件，不记任何令牌/密钥/命令内容。
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+# MWCLOUD_* 环境变量只给本机自测用(指向假服务器/临时目录)，设备上不设置，行为不变
+STATE=${MWCLOUD_STATE_DIR:-/etc/mwcloud}
+RUN=${MWCLOUD_RUN:-/tmp/mwcloud}
+CA=${MWCLOUD_CA:-/etc/mwrt/ota-ca.pem}
+FRP=${MWCLOUD_FRP:-/usr/libexec/mwrt-frp}
+FRPC=${MWCLOUD_FRPC:-/usr/bin/frpc}
+TIMEOUT=${MWCLOUD_TIMEOUT:-/usr/libexec/mwrt-cloud/timeout}
+DEF_URL=https://mwrt.manper.me:15155
+HELLO_EVERY=${MWCLOUD_POLL:-60}
+
+umask 077
+mkdir -p "$RUN" 2>/dev/null
+chmod 700 "$RUN" 2>/dev/null
+export MWRT_FRP_FRPC="$FRPC"
+
+# ---------------------------------------------------------------------------------------
+# 基础工具
+
+up() {
+	local u
+	read -r u _ < /proc/uptime 2>/dev/null
+	echo "${u%%.*}"
+}
+
+num() {
+	case "$1" in ''|*[!0-9]*) echo 0 ;; *) echo "$1" ;; esac
+}
+
+log() {
+	logger -t mwcloud "$*"
+}
+
+# 读配置：先看测试用环境变量 MWCLOUD_CFG_<名>，再读 UCI mwcloud.main.<名>，最后默认值
+cfg() {
+	local v name=$1 def=$2
+	eval "v=\${MWCLOUD_CFG_$name-}"
+	[ -n "$v" ] || v=$(uci -q get "mwcloud.main.$name" 2>/dev/null)
+	[ -n "$v" ] || v=$def
+	echo "$v"
+}
+
+enabled() {
+	[ "$(cfg enabled 0)" = 1 ]
+}
+
+base_url() {
+	local s
+	s=${MWCLOUD_URL:-$(cfg server "")}
+	[ -n "$s" ] || s=$(uci -q get mwrt_ota.main.server 2>/dev/null)
+	case "$s" in https://*|http://127.0.0.1*|http://localhost*) ;; *) s=$DEF_URL ;; esac
+	echo "${s%/}"
+}
+
+# ---- 极简 JSON 取值(云端返回的都是扁平对象/一层嵌套，字段名固定) ----
+jstr() { sed -n 's/.*"'"$1"'": *"\([^"]*\)".*/\1/p' | head -n1; }
+jnum() { sed -n 's/.*"'"$1"'": *\(-\{0,1\}[0-9][0-9]*\).*/\1/p' | head -n1; }
+jbool() { sed -n 's/.*"'"$1"'": *\(true\|false\).*/\1/p' | head -n1; }
+jobj() { sed -n 's/.*"'"$1"'": *{\([^}]*\)}.*/\1/p' | head -n1; }
+jarr() { sed -n 's/.*"'"$1"'": *\[\([^]]*\)\].*/\1/p' | head -n1; }
+
+hex_ok() {
+	# hex_ok <值> <位数>
+	case "$1" in *[!0-9a-f]*|'') return 1 ;; esac
+	[ ${#1} -eq "$2" ]
+}
+
+# ---------------------------------------------------------------------------------------
+# HMAC-SHA256(纯 sh + sha256sum)。key 是 64 位十六进制(32 字节)，结果放进 $HMAC。
+# 只用算术拼八进制转义，一次 printf 输出，避免上百次 fork。
+oct_esc() {   # 把整数 $1 变成 \ooo 追加到变量 OESC
+	OESC="$OESC\\$((($1 >> 6) & 7))$((($1 >> 3) & 7))$(($1 & 7))"
+}
+
+hex_to_esc() {   # 十六进制串 -> printf 用的 \ooo 串，结果在 $OESC
+	local h=$1 b
+	OESC=
+	while [ -n "$h" ]; do
+		b=${h%"${h#??}"}; h=${h#??}
+		oct_esc $((0x$b))
+	done
+}
+
+hmac_sha256() {
+	local key=$1 msg=$2 h b v ip= op= i=0 inner
+	hex_ok "$key" 64 || { HMAC=; return 1; }
+	h=$key
+	while [ -n "$h" ]; do
+		b=${h%"${h#??}"}; h=${h#??}
+		v=$((0x$b))
+		OESC=; oct_esc $((v ^ 54)); ip="$ip$OESC"
+		OESC=; oct_esc $((v ^ 92)); op="$op$OESC"
+		i=$((i + 1))
+	done
+	while [ $i -lt 64 ]; do ip="$ip\\066"; op="$op\\134"; i=$((i + 1)); done
+	inner=$( { printf "$ip"; printf '%s' "$msg"; } | sha256sum | cut -c1-64 )
+	hex_to_esc "$inner"
+	HMAC=$( { printf "$op"; printf "$OESC"; } | sha256sum | cut -c1-64 )
+	[ ${#HMAC} -eq 64 ]
+}
+
+# ---------------------------------------------------------------------------------------
+# 身份与 API
+
+rd() { head -c 200 "$STATE/$1" 2>/dev/null | tr -d '\r\n'; }
+
+wr() {   # wr <文件> <内容>：原子写，0600
+	umask 077
+	mkdir -p "$STATE" 2>/dev/null; chmod 700 "$STATE" 2>/dev/null
+	printf '%s' "$2" > "$STATE/$1.tmp" && mv -f "$STATE/$1.tmp" "$STATE/$1"
+}
+
+load_ident() {
+	DEV=$(rd id); SECRET=$(rd secret)
+	hex_ok "$DEV" 32 || return 1
+	[ ${#SECRET} -ge 20 ] && [ ${#SECRET} -le 128 ] || return 1
+	case "$SECRET" in *[!A-Za-z0-9_-]*) return 1 ;; esac
+	# 凭据放 curl 的头文件里，不进命令行(ps 看不到)
+	printf 'X-MWRT-Device: %s\nAuthorization: Bearer %s\n' "$DEV" "$SECRET" > "$RUN/auth.hdr"
+	chmod 600 "$RUN/auth.hdr"
+	return 0
+}
+
+# api <路径> [curl 参数...]。设备鉴权接口(需要 auth.hdr)用 apia；登记接口用 api。
+# 结果: API_CODE(HTTP 状态，0=网络失败) API_OUT(响应体)
+api_do() {
+	local path=$1 auth=$2 f
+	shift 2
+	f="$RUN/api.$$.out"
+	rm -f "$f"
+	if [ "$auth" = 1 ]; then
+		API_CODE=$(curl -sS -X POST --cacert "$CA" -m 15 -o "$f" -w '%{http_code}' -H "@$RUN/auth.hdr" "$@" "$(base_url)/api/v1/cloud/$path" 2>/dev/null) || API_CODE=0
+	else
+		API_CODE=$(curl -sS -X POST --cacert "$CA" -m 15 -o "$f" -w '%{http_code}' "$@" "$(base_url)/api/v1/cloud/$path" 2>/dev/null) || API_CODE=0
+	fi
+	case "$API_CODE" in [0-9][0-9][0-9]) ;; *) API_CODE=0 ;; esac
+	API_OUT=$(head -c 8192 "$f" 2>/dev/null)
+	rm -f "$f"
+	[ "$API_CODE" = 200 ] && printf '%s' "$API_OUT" | grep -Eq '"ok": *true'
+}
+api() {
+	local p=$1
+	shift
+	api_do "$p" 0 "$@"
+}
+apia() {
+	local p=$1
+	shift
+	api_do "$p" 1 "$@"
+}
+
+# ---- 时钟：用云端时间 + 单调时钟估算"现在"，不信板子的墙钟 ----
+clock_set() {   # clock_set <云端 now>
+	case "$1" in ''|*[!0-9]*) return ;; esac
+	printf '%s %s\n' "$1" "$(up)" > "$RUN/clock.tmp" && mv -f "$RUN/clock.tmp" "$RUN/clock"
+}
+
+# 估算云端当前时间；没有样本则返回空
+srv_now() {
+	local s u
+	read -r s u 2>/dev/null < "$RUN/clock" || return 1
+	case "$s$u" in ''|*[!0-9]*) return 1 ;; esac
+	echo $((s + $(up) - u))
+}
+
+# ---------------------------------------------------------------------------------------
+# 登记 / 报到
+
+mqtt_save() {   # mqtt_save <json片段>：保存 broker 地址
+	local o h p t
+	o=$(printf '%s' "$1" | jobj mqtt)
+	h=$(printf '%s' "$o" | jstr host); p=$(printf '%s' "$o" | jnum port); t=$(printf '%s' "$o" | jbool tls)
+	case "$h" in ''|*[!A-Za-z0-9.-]*) return ;; esac
+	case "$p" in ''|*[!0-9]*) return ;; esac
+	[ "$p" -ge 1 ] && [ "$p" -le 65535 ] || return
+	wr mqtt "host=$h
+port=$p
+tls=$([ "$t" = false ] && echo 0 || echo 1)
+"
+}
+
+do_enroll() {
+	local model board fw host
+	model=$(cat /tmp/sysinfo/model 2>/dev/null | head -n1)
+	board=$(cat /tmp/sysinfo/board_name 2>/dev/null | head -n1)
+	fw=$(. /etc/openwrt_release 2>/dev/null; echo "$DISTRIB_DESCRIPTION")
+	host=$(uci -q get system.@system[0].hostname 2>/dev/null)
+	if ! api enroll --data-urlencode "model=$model" --data-urlencode "board=$board" \
+		--data-urlencode "fw=$fw" --data-urlencode "host=$host"; then
+		return 1
+	fi
+	local id sec key ke mu mp
+	id=$(printf '%s' "$API_OUT" | jstr device_id)
+	sec=$(printf '%s' "$API_OUT" | jstr device_secret)
+	key=$(printf '%s' "$API_OUT" | jstr cmd_key)
+	ke=$(printf '%s' "$API_OUT" | jnum key_epoch)
+	mu=$(printf '%s' "$API_OUT" | jstr mqtt_user)
+	mp=$(printf '%s' "$API_OUT" | jstr mqtt_pass)
+	hex_ok "$id" 32 && hex_ok "$key" 64 && [ -n "$sec" ] && [ -n "$ke" ] && [ "$mu" = "$id" ] && [ -n "$mp" ] || return 1
+	case "$mp$sec" in *[!A-Za-z0-9_-]*) return 1 ;; esac
+	# 先写密钥再写 id：id 存在即代表登记完整
+	wr secret "$sec"; wr cmd_key "$key"; wr ke "$ke"; wr mqtt_pass "$mp"; mqtt_save "$API_OUT"
+	wr id "$id"
+	log "已向云端登记设备身份"
+	return 0
+}
+
+# 上网概况(只读本机状态，不联网、不含 IP/MAC)：给云端用户页展示"当前上网方式"。
+# 判据与固件首页出口卡一致：默认路由出口 -> usbnic/tether/wifi/wired/cell；协议取 ubus 接口 proto；
+# 蜂窝再读 mwrt-cellinfo 的 MCC/MNC 与制式。任何一项取不到就留空，云端只展示有的。
+net_probe() {
+	local dev wandev rec kind proto isp rat mcc mnc ci
+	NET_KIND=none; NET_PROTO=; NET_ISP=; NET_RAT=; NET_CLIENTS=0
+	NET_NCPU=$(grep -c '^processor' /proc/cpuinfo 2>/dev/null)
+	dev=$(ip -4 route show default 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n1)
+	if [ -n "$dev" ]; then
+		wandev=$(uci -q get network.wan.device 2>/dev/null); [ -n "$wandev" ] || wandev=eth0
+		rec=$(sed -n 's/^kind=\([a-z]*\).*/\1/p' "/tmp/mwrt-usbnic.d/$(printf '%s' "$dev" | tr -c 'A-Za-z0-9._-' '_')" 2>/dev/null | head -n1)
+		case "$rec" in
+			tether) kind=tether ;;
+			nic) kind=usbnic ;;
+			*) case "$dev" in
+				apcli*|wlan*) kind=wifi ;;
+				pppoe-*) kind=wired ;;
+				*) if [ "$dev" = "$wandev" ]; then kind=wired
+				elif grep -q '^OF_NAME=mac' "/sys/class/net/$dev/uevent" 2>/dev/null; then kind=wired
+				else kind=cell; fi ;;
+			esac ;;
+		esac
+		NET_KIND=$kind
+		proto=$(ubus call network.interface dump 2>/dev/null | jsonfilter -e "@.interface[@.l3_device='$dev'].proto" 2>/dev/null | head -n1)
+		case "$proto" in pppoe|dhcp|static) NET_PROTO=$proto ;; esac
+		if [ "$kind" = cell ]; then
+			ci=$(head -c 4000 /tmp/mwrt_cellinfo.json 2>/dev/null)
+			mcc=$(printf '%s' "$ci" | sed -n 's/.*"mcc":"\([0-9]*\)".*/\1/p' | head -n1)
+			mnc=$(printf '%s' "$ci" | sed -n 's/.*"mnc":"\([0-9]*\)".*/\1/p' | head -n1)
+			case "$mcc$mnc" in
+				46000|46002|46004|46007|46008) NET_ISP=中国移动 ;;
+				46001|46006|46009) NET_ISP=中国联通 ;;
+				46003|46005|46011) NET_ISP=中国电信 ;;
+				46015) NET_ISP=中国广电 ;;
+			esac
+			case "$(printf '%s' "$ci" | sed -n 's/^{"ts":[0-9]*,"rat":"\([A-Za-z0-9-]*\)".*/\1/p' | head -n1)" in
+				NR*) NET_RAT=5G ;; LTE*) NET_RAT=4G ;; WCDMA*|UMTS*) NET_RAT=3G ;;
+			esac
+		fi
+	fi
+	NET_CLIENTS=$(awk '$6=="br-lan" && $3=="0x2"{n++} END{print n+0}' /proc/net/arp 2>/dev/null)
+}
+
+# 报到。成功返回 0 并刷新状态文件、对账会话。参数: 无
+do_hello() {
+	local ke fo fr en bound now key act pend sid req p
+	load_ident || return 2
+	ke=$(rd ke)
+	fo=; fr=0
+	if "$FRP" status 2>/dev/null | grep -q '"state":"running"'; then
+		fo=$("$FRP" status | jstr owner); fr=1
+	fi
+	en=0; enabled && en=1
+	net_probe 2>/dev/null
+	if ! apia hello --data-urlencode "model=$(head -n1 /tmp/sysinfo/model 2>/dev/null)" \
+		--data-urlencode "board=$(head -n1 /tmp/sysinfo/board_name 2>/dev/null)" \
+		--data-urlencode "fw=$(. /etc/openwrt_release 2>/dev/null; echo "$DISTRIB_DESCRIPTION")" \
+		--data-urlencode "host=$(uci -q get system.@system[0].hostname 2>/dev/null)" \
+		-d "frp_owner=$fo" -d "frp_running=$fr" -d "enabled=$en" -d "ke=$ke" 		--data-urlencode "net_kind=$NET_KIND" -d "net_proto=$NET_PROTO" --data-urlencode "net_isp=$NET_ISP" -d "net_rat=$NET_RAT" 		-d "net_clients=$NET_CLIENTS" -d "net_up=$(up)" -d "ncpu=$NET_NCPU"; then
+		HELLO_ERR=net
+		[ "$API_CODE" = 401 ] && HELLO_ERR=auth
+		[ "$API_CODE" = 429 ] && HELLO_ERR=busy
+		status_write
+		return 1
+	fi
+	HELLO_ERR=
+	now=$(printf '%s' "$API_OUT" | jnum now)
+	clock_set "$now"
+	echo "$(up)" > "$RUN/hello.up"
+	bound=$(printf '%s' "$API_OUT" | jbool bound)
+	echo "${bound:-false}" > "$RUN/bound"
+	printf '%s' "$API_OUT" | jstr bound_to > "$RUN/bound_to"
+	printf '%s' "$API_OUT" | jstr cloud_url > "$RUN/cloud_url"
+	[ "$(printf '%s' "$API_OUT" | jbool disabled)" = true ] && echo 1 > "$RUN/disabled" || rm -f "$RUN/disabled"
+	# 云端换了命令密钥(代次变化)：只在设备鉴权的 TLS 响应里下发
+	key=$(printf '%s' "$API_OUT" | jstr cmd_key)
+	if hex_ok "$key" 64; then
+		wr cmd_key "$key"
+		wr ke "$(printf '%s' "$API_OUT" | jnum key_epoch)"
+	fi
+	mqtt_save "$API_OUT"
+	act=$(printf '%s' "$API_OUT" | jarr active | tr -d '"' | tr ',' ' ')
+	pend=$(printf '%s' "$API_OUT" | jarr pending)
+	status_write
+	reconcile "$act" "$pend"
+	return 0
+}
+
+# 对账：本地有、云端不认的云会话立刻停；云端在等的会话(没收到 MQTT 命令也行)去领取。
+reconcile() {
+	local act=$1 pend=$2 cur sid req line a ok=0
+	cur=$("$FRP" status 2>/dev/null)
+	if printf '%s' "$cur" | grep -q '"owner":"cloud"'; then
+		sid=$(printf '%s' "$cur" | jstr id)
+		for a in $act; do [ "$a" = "$sid" ] && ok=1; done
+		if [ $ok = 0 ]; then
+			log "云端已不认可当前远程会话，立即关闭"
+			"$FRP" stop cloud reconcile >/dev/null 2>&1
+		fi
+	fi
+	enabled || return 0
+	printf '%s' "$pend" | tr '}' '\n' | while read -r line; do
+		sid=$(printf '%s' "$line" | jstr sid); req=$(printf '%s' "$line" | jstr req)
+		hex_ok "$sid" 24 && hex_ok "$req" 16 || continue
+		spawn_session "$sid" "$req" -
+	done
+}
+
+# ---------------------------------------------------------------------------------------
+# 命令验证
+
+# 验证 MQTT 命令。成功设置 C_T C_SID C_REQ C_NONCE C_EXP C_IAT，返回 0。
+# 签名对象 = 去掉 "sig":"<64hex>", 之后的整串(云端是 sort_keys+紧凑分隔的规范 JSON，字节级一致)。
+verify_cmd() {
+	local raw=$1 sig body key v ke dev
+	case "$raw" in \{*\}) ;; *) return 1 ;; esac
+	[ ${#raw} -le 1024 ] || return 1
+	printf '%s' "$raw" | LC_ALL=C grep -q '[^ -~]' && return 1
+	[ "$(printf '%s' "$raw" | grep -o '"sig"' | wc -l)" = 1 ] || return 1
+	sig=$(printf '%s' "$raw" | sed -n 's/.*"sig":"\([0-9a-f]\{64\}\)".*/\1/p')
+	hex_ok "$sig" 64 || return 1
+	body=$(printf '%s' "$raw" | sed 's/"sig":"[0-9a-f]\{64\}",//')
+	[ "$body" != "$raw" ] || return 1
+	key=$(rd cmd_key)
+	hmac_sha256 "$key" "$body" || return 1
+	[ "$HMAC" = "$sig" ] || return 1
+	# 之后所有字段都从"已验签的 body"里取
+	v=$(printf '%s' "$body" | jnum v); [ "$v" = 1 ] || return 1
+	dev=$(printf '%s' "$body" | jstr dev); [ "$dev" = "$DEV" ] || return 1
+	ke=$(printf '%s' "$body" | jnum ke); [ "$ke" = "$(rd ke)" ] || return 1
+	C_T=$(printf '%s' "$body" | jstr t)
+	C_IAT=$(printf '%s' "$body" | jnum iat); C_EXP=$(printf '%s' "$body" | jnum exp)
+	case "$C_IAT$C_EXP" in ''|*[!0-9]*) return 1 ;; esac
+	[ "$C_EXP" -gt "$C_IAT" ] && [ $((C_EXP - C_IAT)) -le 300 ] || return 1
+	C_SID=$(printf '%s' "$body" | jstr sid)
+	C_REQ=$(printf '%s' "$body" | jstr req)
+	C_NONCE=$(printf '%s' "$body" | jstr nonce)
+	return 0
+}
+
+# 命令是否过期/来自未来。没有时钟样本就先报到一次取云端时间；取不到 = 拒绝(宁可让云端重发)
+cmd_fresh() {
+	local n
+	n=$(srv_now) || { do_hello >/dev/null 2>&1; n=$(srv_now) || return 1; }
+	[ "$n" -le "$C_EXP" ] || return 1
+	[ "$C_IAT" -le $((n + 120)) ] || return 1
+	return 0
+}
+
+seen_has() { grep -qx "$1" "$RUN/seen" 2>/dev/null; }
+seen_add() {
+	echo "$1" >> "$RUN/seen"
+	tail -n 64 "$RUN/seen" > "$RUN/seen.tmp" 2>/dev/null && mv -f "$RUN/seen.tmp" "$RUN/seen"
+}
+
+handle_cmd() {
+	local raw=$1
+	enabled || { log "收到控制命令但云连接已关闭，忽略"; return 0; }
+	load_ident || return 0
+	verify_cmd "$raw" || { log "控制命令验证失败，已丢弃"; return 0; }
+	cmd_fresh || { log "控制命令已过期或无法确认时间，已丢弃"; return 0; }
+	case "$C_T" in
+		ping)
+			do_hello >/dev/null 2>&1 ;;
+		bw)
+			# 带宽由云端网关执行，设备只需要尽快续一次租约(让策略变化及时生效、会话状态同步)
+			hex_ok "$C_SID" 24 && "$FRP" renew cloud "$C_SID" "$(num "$(rd lease_ttl)")" >/dev/null 2>&1
+			;;
+		stop)
+			hex_ok "$C_SID" 24 || return 0
+			if "$FRP" status 2>/dev/null | grep -q "\"owner\":\"cloud\".*\"id\":\"$C_SID\""; then
+				"$FRP" stop cloud cmd_stop >/dev/null 2>&1
+				log "云端要求结束远程会话"
+			fi
+			;;
+		start)
+			hex_ok "$C_SID" 24 && hex_ok "$C_REQ" 16 && hex_ok "$C_NONCE" 32 || { log "start 命令字段不合法"; return 0; }
+			if seen_has "$C_SID:$C_NONCE"; then return 0; fi
+			spawn_session "$C_SID" "$C_REQ" "$C_NONCE"
+			;;
+		*) log "未知命令类型，已丢弃" ;;
+	esac
+	return 0
+}
+
+# MQTT 钩子调用入口：读 stdin，立刻转后台处理，让 Lua 代理的 MQTT 循环不被阻塞
+do_cmd() {
+	local raw
+	raw=$(head -c 1100 | tr -d '\r\n')
+	( handle_cmd "$raw" ) </dev/null >/dev/null 2>&1 &
+	return 0
+}
+
+# ---------------------------------------------------------------------------------------
+# 会话：领取 -> 拉起 FRP -> 汇报 -> 续租
+
+spawn_session() {
+	local sid=$1 req=$2 nonce=$3
+	# 同一会话同一时刻只有一个 worker(mkdir 原子)；重复命令/对账到这里都会被挡掉
+	mkdir "$RUN/sess.$sid" 2>/dev/null || return 0
+	( "$0" start-session "$sid" "$req" "$nonce" ) </dev/null >/dev/null 2>&1 &
+	return 0
+}
+
+report() {   # report <sid> <state> [reason]
+	apia report -d "sid=$1" -d "state=$2" -d "reason=${3:-}" >/dev/null 2>&1
+}
+
+release_guard() { rm -rf "$RUN/sess.$1"; }
+
+# 模组网页后台的 WebSocket 端口(与 mwrt-repair 一致): 5700 走 webuiserver(8765)，其余(FM350/RM520)走 8766。
+# 云网关把设备网页里的 ws://设备地址 改道到这条映射口，WEB 界面的实时数据才出得来。
+ws_local_port() {
+	if pidof webuiserver >/dev/null 2>&1; then echo 8765; else echo 8766; fi
+}
+
+mkconf_cloud() {   # 全部字段先严格校验再写进 TOML，防注入。wrport 非空才加 ws 代理(云端旧版/口段不够时不下发)
+	local sid=$1 host=$2 port=$3 user=$4 tok=$5 rport=$6 lport=$7 f=$8 wrport=${9:-} wlport=${10:-}
+	if [ -n "$wrport" ]; then
+		case "$wrport$wlport" in ''|*[!0-9]*) return 1 ;; esac
+		[ "$wrport" -ge 1 ] && [ "$wrport" -le 65535 ] && [ "$wlport" -ge 1 ] && [ "$wlport" -le 65535 ] || return 1
+	fi
+	case "$host" in ''|*[!A-Za-z0-9.-]*) return 1 ;; esac
+	case "$port$rport$lport" in ''|*[!0-9]*) return 1 ;; esac
+	[ "$port" -ge 1 ] && [ "$port" -le 65535 ] && [ "$rport" -ge 1 ] && [ "$rport" -le 65535 ] && [ "$lport" -ge 1 ] && [ "$lport" -le 65535 ] || return 1
+	case "$user" in c[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;; *) return 1 ;; esac
+	hex_ok "$sid" 24 || return 1
+	case "$tok" in ''|*[!0-9a-f]*) return 1 ;; esac
+	[ ${#tok} -ge 32 ] && [ ${#tok} -le 128 ] || return 1
+	umask 077
+	cat > "$f" <<EOF
+serverAddr = "$host"
+serverPort = $port
+user = "$user"
+loginFailExit = true
+metadatas = { cloud_sid = "$sid", cloud_tok = "$tok" }
+log.to = "$RUN/frpc.log"
+log.level = "info"
+log.maxDays = 1
+transport.tls.enable = true
+transport.tls.trustedCaFile = "$CA"
+transport.tls.serverName = "$host"
+transport.poolCount = 0
+
+[[proxies]]
+name = "web-$sid"
+type = "tcp"
+localIP = "127.0.0.1"
+localPort = $lport
+remotePort = $rport
+EOF
+	[ -n "$wrport" ] || return 0
+	cat >> "$f" <<EOF
+
+[[proxies]]
+name = "ws-$sid"
+type = "tcp"
+localIP = "127.0.0.1"
+localPort = $wlport
+remotePort = $wrport
+EOF
+}
+
+# worker：领取 -> 起 frpc -> 汇报就绪 -> 续租直到结束
+do_session() {
+	local sid=$1 req=$2 nonce=$3 cur owner o f lease_ttl max start_in host port user tok pname rport lport conf i ready=0 fails=0 step wrport= want=1
+	local rc=
+	hex_ok "$sid" 24 && hex_ok "$req" 16 || { release_guard "$sid"; return 1; }
+	load_ident || { release_guard "$sid"; return 1; }
+	enabled || { release_guard "$sid"; return 0; }
+
+	# 预检：FRP 被占用就如实回报 busy，不去 claim，也不抢对方
+	cur=$("$FRP" status 2>/dev/null)
+	if printf '%s' "$cur" | grep -q '"state":"running"'; then
+		owner=$(printf '%s' "$cur" | jstr owner)
+		if [ "$owner" = cloud ] && [ "$(printf '%s' "$cur" | jstr id)" = "$sid" ]; then
+			: # 本会话已经在跑(重复触发)，只补续租 worker
+		else
+			report "$sid" failed "busy_$owner"
+			seen_add "$sid:$nonce"
+			log "FRP 被 $owner 占用，云远程会话未启动"
+			release_guard "$sid"
+			return 0
+		fi
+	fi
+
+	if [ "$nonce" = - ]; then
+		apia claim -d "sid=$sid" -d "req=$req" || rc=1
+	else
+		apia claim -d "sid=$sid" -d "req=$req" -d "nonce=$nonce" || rc=1
+	fi
+	if [ -n "$rc" ]; then
+		case "$API_CODE" in
+			404|410) seen_add "$sid:$nonce"; log "会话已失效或已结束，不再处理" ;;
+			*) log "领取会话失败(HTTP $API_CODE)，等待云端重发" ;;   # 瞬时故障：放开去重守卫，让重发的命令能重来
+		esac
+		release_guard "$sid"
+		return 0
+	fi
+	seen_add "$sid:$nonce"
+	f=$API_OUT
+	o=$(printf '%s' "$f" | jobj frps); host=$(printf '%s' "$o" | jstr host); port=$(printf '%s' "$o" | jnum port)
+	user=$(printf '%s' "$f" | jstr user)
+	o=$(printf '%s' "$f" | jobj metas)
+	[ "$(printf '%s' "$o" | jstr cloud_sid)" = "$sid" ] || { report "$sid" failed bad_claim; release_guard "$sid"; return 1; }
+	tok=$(printf '%s' "$o" | jstr cloud_tok)
+	o=$(printf '%s' "$f" | jobj proxy); pname=$(printf '%s' "$o" | jstr name); rport=$(printf '%s' "$o" | jnum remote_port)
+	[ "$pname" = "web-$sid" ] && [ "$(printf '%s' "$o" | jstr type)" = tcp ] || { report "$sid" failed bad_claim; release_guard "$sid"; return 1; }
+	o=$(printf '%s' "$f" | jobj ws)
+	if [ -n "$o" ]; then
+		[ "$(printf '%s' "$o" | jstr name)" = "ws-$sid" ] && [ "$(printf '%s' "$o" | jstr type)" = tcp ] || { report "$sid" failed bad_claim; release_guard "$sid"; return 1; }
+		wrport=$(printf '%s' "$o" | jnum remote_port)
+		case "$wrport" in ''|*[!0-9]*) wrport= ;; esac
+	fi
+	start_in=$(num "$(printf '%s' "$f" | jnum start_in)")
+	lease_ttl=$(num "$(printf '%s' "$f" | jnum lease_ttl)")
+	max=$(num "$(printf '%s' "$f" | jnum max_runtime)")
+	[ "$start_in" -ge 1 ] && [ "$lease_ttl" -ge 10 ] && [ "$max" -ge 1 ] || { report "$sid" failed bad_claim; release_guard "$sid"; return 1; }
+	wr lease_ttl "$lease_ttl"
+	lport=$(cfg web_port 80)
+	conf="$RUN/frpc-$sid.toml"
+	[ -n "$wrport" ] && want=2
+	if ! mkconf_cloud "$sid" "$host" "$port" "$user" "$tok" "$rport" "$lport" "$conf" "$wrport" "$(ws_local_port)"; then
+		rm -f "$conf"; report "$sid" failed bad_claim; release_guard "$sid"; return 1
+	fi
+	: > "$RUN/frpc.log"
+	"$FRP" start cloud "$sid" "$conf" $((start_in + lease_ttl)) "$max" >/dev/null 2>&1
+	rc=$?
+	rm -f "$conf"
+	case "$rc" in
+		0) ;;
+		3) report "$sid" failed busy; log "FRP 租约被占用，云远程会话未启动"; release_guard "$sid"; return 0 ;;
+		*) report "$sid" failed "start_$rc"; release_guard "$sid"; return 1 ;;
+	esac
+	report "$sid" starting
+	log "云远程会话已领取，正在建立通道"
+
+	# 等 frpc 登录并建好映射(只认日志里的 start proxy success，且 frpc 还活着)
+	i=0
+	while [ $i -lt "$start_in" ]; do
+		"$FRP" alive cloud "$sid" || break
+		[ "$(grep -c 'start proxy success' "$RUN/frpc.log" 2>/dev/null)" -ge "$want" ] && { ready=1; break; }
+		sleep 1; i=$((i + 1))
+	done
+	if [ $ready = 1 ]; then
+		report "$sid" ready
+		log "云远程通道就绪"
+	else
+		"$FRP" stop cloud frpc_timeout >/dev/null 2>&1
+		report "$sid" failed frpc_timeout
+		rm -f "$RUN/frpc.log"; release_guard "$sid"
+		return 1
+	fi
+
+	# 续租：每 lease/3 秒一次。续不上(断网)就什么都不做——本地租约到期 mwrt-frp 会自己停 frpc
+	step=$((lease_ttl / 3)); [ "$step" -lt 5 ] && step=5
+	while "$FRP" alive cloud "$sid"; do
+		sleep "$step" &
+		wait $!
+		"$FRP" alive cloud "$sid" || break
+		if apia lease -d "sid=$sid"; then
+			fails=0
+			if [ "$(printf '%s' "$API_OUT" | jbool alive)" = false ]; then
+				"$FRP" stop cloud lease_dead >/dev/null 2>&1
+				log "云端结束了远程会话，通道已关闭"
+				break
+			fi
+			lease_ttl=$(num "$(printf '%s' "$API_OUT" | jnum lease_ttl)"); [ "$lease_ttl" -ge 10 ] || lease_ttl=$(num "$(rd lease_ttl)")
+			"$FRP" renew cloud "$sid" "$lease_ttl" >/dev/null 2>&1
+		else
+			case "$API_CODE" in
+				401|404|410) "$FRP" stop cloud lease_rejected >/dev/null 2>&1; break ;;
+			esac
+			fails=$((fails + 1))
+		fi
+	done
+	report "$sid" stopped "$("$FRP" status 2>/dev/null | jstr last | awk '{print $3}')"
+	rm -f "$RUN/frpc.log"
+	release_guard "$sid"
+	log "云远程会话结束"
+	return 0
+}
+
+# ---------------------------------------------------------------------------------------
+# 页面/控制接口
+
+status_write() {   # 把最近一次报到结果落成一个小文件，status 命令只读本地
+	local e
+	e=${HELLO_ERR:-}
+	printf '%s\n' "$e" > "$RUN/err"
+}
+
+age_of() {   # age_of <文件>：文件里存的是 uptime 时间戳，返回距今秒数，没有则 -1
+	local t
+	t=$(num "$(cat "$1" 2>/dev/null)")
+	[ -s "$1" ] || { echo -1; return; }
+	echo $(($(up) - t))
+}
+
+do_status() {
+	local en=false enr=false bound=false err id8 ha ms mk ag fr cu bt idl=
+	enabled && en=true
+	load_ident && enr=true
+	[ "$(cat "$RUN/bound" 2>/dev/null)" = true ] && bound=true
+	err=$(cat "$RUN/err" 2>/dev/null | tr -cd 'a-z_')
+	[ -f "$RUN/disabled" ] && err=disabled
+	ha=$(age_of "$RUN/hello.up")
+	# MQTT：mqttd 写 mqtt.state(格式 "<客户端在跑 0/1> <已连通 0/1> <uptime>")
+	read -r ag mk ms 2>/dev/null < "$RUN/mqtt.state"
+	[ "$ag" = 1 ] || ag=0
+	[ "$mk" = 1 ] || mk=0
+	fr=$("$FRP" status 2>/dev/null)
+	[ -n "$fr" ] || fr='{"state":"idle"}'
+	cu=$(cat "$RUN/cloud_url" 2>/dev/null | tr -cd 'A-Za-z0-9:/._#=-')
+	bt=$(cat "$RUN/bound_to" 2>/dev/null | tr -cd 'A-Za-z0-9@*._+-')
+	id8=
+	[ "$enr" = true ] && id8=$(rd id | cut -c1-8)
+	# TLS 能力：需要 ssl 版 libmosquitto
+	local tls=false
+	mq_ssl && tls=true
+	# 云端是否下发了 broker 地址(adv)、下发的是否明文通道(plain)；没下发 = 云端还没开 MQTT，设备只靠 HTTPS 轮询
+	local adv=false plain=false
+	[ -n "$(sed -n 's/^host=//p' "$STATE/mqtt" 2>/dev/null | head -n1)" ] && adv=true
+	[ "$(sed -n 's/^tls=//p' "$STATE/mqtt" 2>/dev/null | head -n1)" = 0 ] && plain=true
+	printf '{"ok":true,"enabled":%s,"enrolled":%s,"bound":%s,"bound_to":"%s","device":"%s","cloud_url":"%s","error":"%s","hello_age":%s,"mqtt":{"agent":%s,"bridge":%s,"tls":%s,"adv":%s,"plain":%s},"frp":%s}\n' \
+		"$en" "$enr" "$bound" "$bt" "$id8" "$cu" "$err" "$ha" "$ag" "$mk" "$tls" "$adv" "$plain" "$fr"
+}
+
+do_bind_code() {
+	enabled || { echo '{"ok":false,"error":"disabled"}'; return 1; }
+	load_ident || do_enroll || { echo '{"ok":false,"error":"net"}'; return 1; }
+	load_ident || { echo '{"ok":false,"error":"not_enrolled"}'; return 1; }
+	if apia bind-code; then
+		local code ttl url
+		code=$(printf '%s' "$API_OUT" | jstr code | tr -cd 'A-Za-z0-9-')
+		ttl=$(num "$(printf '%s' "$API_OUT" | jnum ttl)")
+		url=$(printf '%s' "$API_OUT" | jstr url | tr -cd 'A-Za-z0-9:/._#=?&%-')
+		printf '{"ok":true,"code":"%s","ttl":%s,"url":"%s"}\n' "$code" "$ttl" "$url"
+		return 0
+	fi
+	case "$API_CODE" in
+		0) echo '{"ok":false,"error":"net"}' ;;
+		429) echo '{"ok":false,"error":"rate"}' ;;
+		401) echo '{"ok":false,"error":"auth"}' ;;
+		403) echo '{"ok":false,"error":"disabled"}' ;;
+		*) echo '{"ok":false,"error":"server"}' ;;
+	esac
+	return 1
+}
+
+do_unbind() {
+	load_ident || { echo '{"ok":false,"error":"not_enrolled"}'; return 1; }
+	"$FRP" stop cloud unbind >/dev/null 2>&1
+	if apia unbind; then
+		rm -f "$RUN/bound" "$RUN/bound_to"
+		log "已解除云端绑定"
+		echo '{"ok":true}'
+		return 0
+	fi
+	echo '{"ok":false,"error":"net"}'
+	return 1
+}
+
+do_stop_session() {
+	"$FRP" stop cloud user_stop >/dev/null 2>&1
+	echo '{"ok":true}'
+}
+
+set_enabled() {   # set_enabled 0|1 -> 写 UCI；返回
+	uci -q set mwcloud.main=cloud >/dev/null 2>&1
+	uci -q set "mwcloud.main.enabled=$1" && uci -q commit mwcloud
+}
+
+do_disable() {
+	set_enabled 0
+	# 先通知云端(enabled=0)，再收尾：结束会话、停 worker。云端据此拒绝新的启动
+	do_hello >/dev/null 2>&1
+	"$FRP" stop cloud disabled >/dev/null 2>&1
+	rm -f "$RUN/mqtt.state"
+	/etc/init.d/mwcloud stop >/dev/null 2>&1
+	log "云连接已关闭"
+	echo '{"ok":true}'
+}
+
+do_enable() {
+	set_enabled 1
+	/etc/init.d/mwcloud restart >/dev/null 2>&1
+	log "云连接已开启"
+	echo '{"ok":true}'
+}
+
+# ---------------------------------------------------------------------------------------
+# MQTT 快速通道：独立的 mosquitto_sub/pub 客户端，不依赖 NROS，也不碰本机 broker
+#  * mosquitto_sub 常驻一条连接，订阅 mwrt/v1/dev/<id>/cmd(云端命令)与同级 status(自己的在线状态)；
+#    连接遗嘱 status=0(保留)；上线后 mosquitto_pub 发保留的 status=1，收到回显才算"通道已连通"；
+#  * 命令原样交给 do_cmd(验签/过期/去重/幂等都在那边)，保留消息一律忽略(云端从不保留命令)；
+#  * 口令不上命令行：写进 $RUN/mq 下 0600 的客户端配置文件(tmpfs)，用 XDG_CONFIG_HOME 指过去；
+#  * 没装客户端/云端没开 MQTT/连不上：什么都不影响，仍由 do_run 的 HTTPS 报到兜底(约 1 分钟内响应)。
+MQ=$RUN/mq
+
+mq_ssl() {
+	grep -q 'libssl\.so' /usr/lib/libmosquitto.so.1 2>/dev/null
+}
+
+mq_state() {   # mq_state <已连通 0/1>
+	printf '1 %s %s\n' "$1" "$(up)" > "$RUN/mqtt.state.tmp" 2>/dev/null && mv -f "$RUN/mqtt.state.tmp" "$RUN/mqtt.state"
+}
+
+mq_fp() {   # 身份/口令/broker 地址变化的指纹，变了就重连
+	cat "$STATE/id" "$STATE/mqtt_pass" "$STATE/mqtt" 2>/dev/null | md5sum | cut -c1-32
+}
+
+mq_conf() {   # 校验后装载 MQ_ID/MQ_HOST/MQ_PORT，并写客户端配置文件；条件不满足返回 1
+	local pass tls
+	command -v mosquitto_sub >/dev/null 2>&1 && command -v mosquitto_pub >/dev/null 2>&1 || return 1
+	MQ_ID=$(rd id); pass=$(rd mqtt_pass)
+	case "$MQ_ID" in *[!0-9a-f]*|'') return 1 ;; esac
+	[ ${#MQ_ID} -eq 32 ] || return 1
+	case "$pass" in *[!A-Za-z0-9_-]*|'') return 1 ;; esac
+	MQ_HOST=$(sed -n 's/^host=//p' "$STATE/mqtt" 2>/dev/null | head -n1)
+	MQ_PORT=$(sed -n 's/^port=//p' "$STATE/mqtt" 2>/dev/null | head -n1)
+	tls=$(sed -n 's/^tls=//p' "$STATE/mqtt" 2>/dev/null | head -n1)
+	case "$MQ_HOST" in *[!A-Za-z0-9.-]*|'') return 1 ;; esac
+	case "$MQ_PORT" in *[!0-9]*|'') return 1 ;; esac
+	# 云端明确说 TLS 才走 TLS(要 ssl 版 libmosquitto + CA，不降级)；说明文(tls=0)就走明文：
+	# 明文通道里只有带 HMAC 签名的"门铃"和在线状态，真正的授权(FRP 令牌/端口)仍只走设备鉴权的 HTTPS
+	mkdir -p "$MQ" && chmod 700 "$MQ" || return 1
+	{
+		printf '%s\n' "-h $MQ_HOST" "-p $MQ_PORT" "-u $MQ_ID" "-P $pass"
+		if [ "$tls" != 0 ]; then
+			mq_ssl && [ -s "$CA" ] || return 1
+			printf '%s\n' "--cafile $CA" "--tls-version tlsv1.2"
+		fi
+	} > "$MQ/mosquitto_sub.new" || return 1
+	mv -f "$MQ/mosquitto_sub.new" "$MQ/mosquitto_sub"
+	cp -f "$MQ/mosquitto_sub" "$MQ/mosquitto_pub"
+	return 0
+}
+
+mq_pub() {   # mq_pub <0|1>：发布保留的在线状态
+	"$TIMEOUT" 8 mosquitto_pub -i "${MQ_ID}-p" -q 1 -r -t "mwrt/v1/dev/$MQ_ID/status" -m "$1" >/dev/null 2>&1
+}
+
+mq_cleanup() {
+	kill $MQ_SP $MQ_HP $MQ_RP 2>/dev/null
+	[ -n "$MQ_ID" ] && mq_pub 0
+	rm -f "$RUN/mqtt.state" "$MQ/fifo" "$MQ/mosquitto_sub" "$MQ/mosquitto_pub"
+}
+
+mq_read() {   # 读 mosquitto_sub 的输出，每行 "<retain> <主题> <负载>"
+	local l r rest t p
+	while read -r l; do
+		r=${l%% *}; rest=${l#* }; t=${rest%% *}; p=${rest#* }
+		[ "$p" = "$rest" ] && p=
+		if [ "$t" = "$1" ]; then
+			case "$p" in
+				1) mq_state 1 ;;
+				0) mq_state 0; mq_pub 1 & ;;      # 上次连接的遗嘱/残留的 0：重新宣告在线
+			esac
+		elif [ "$t" = "$2" ] && [ "$r" = 0 ] && [ -n "$p" ] && [ ${#p} -le 1100 ]; then
+			printf '%s' "$p" | do_cmd
+		fi
+	done
+}
+
+do_mqttd() {
+	local fails=0 t0 d fp
+	MQ_SP= MQ_HP= MQ_RP= MQ_ID=
+	export XDG_CONFIG_HOME=$MQ
+	trap 'mq_cleanup; exit 0' TERM INT
+	while :; do
+		if ! enabled || ! load_ident || ! mq_conf; then
+			rm -f "$RUN/mqtt.state"
+			sleep 15 & wait $!
+			continue
+		fi
+		rm -f "$MQ/fifo"
+		mkfifo "$MQ/fifo" || { sleep 30 & wait $!; continue; }
+		fp=$(mq_fp); t0=$(up)
+		mq_state 0
+		mosquitto_sub -i "$MQ_ID" -k 30 -q 1 -F '%r %t %p' -t "mwrt/v1/dev/$MQ_ID/cmd" -t "mwrt/v1/dev/$MQ_ID/status" \
+			--will-topic "mwrt/v1/dev/$MQ_ID/status" --will-payload 0 --will-qos 1 --will-retain > "$MQ/fifo" 2>/dev/null &
+		MQ_SP=$!
+		# 助手：稍等后宣告在线；之后每 10 秒看一眼，开关关了/身份或地址变了就让 sub 退出，外层重连
+		(
+			sleep 2
+			kill -0 $MQ_SP 2>/dev/null && mq_pub 1
+			while sleep 10 && kill -0 $MQ_SP 2>/dev/null; do
+				if ! enabled || [ "$(mq_fp)" != "$fp" ]; then kill $MQ_SP 2>/dev/null; break; fi
+			done
+		) </dev/null >/dev/null 2>&1 &
+		MQ_HP=$!
+		mq_read "mwrt/v1/dev/$MQ_ID/status" "mwrt/v1/dev/$MQ_ID/cmd" < "$MQ/fifo" &
+		MQ_RP=$!
+		wait $MQ_RP
+		kill $MQ_SP $MQ_HP 2>/dev/null
+		wait $MQ_SP 2>/dev/null
+		mq_pub 0
+		mq_state 0
+		# 连得上并稳定过 30 秒算正常；连不上就退避(5→60 秒)，避免打爆云端
+		if [ $(($(up) - t0)) -ge 30 ]; then fails=0; else fails=$((fails + 1)); fi
+		d=$((fails * 5)); [ "$d" -gt 60 ] && d=60; [ "$d" -lt 5 ] && d=5
+		sleep "$d" & wait $!
+	done
+}
+
+# ---------------------------------------------------------------------------------------
+# 常驻
+
+do_run() {
+	local fails=0 slept
+	"$FRP" reap >/dev/null 2>&1     # 孤儿检查：崩溃/重启后残留的租约与 frpc
+	rm -rf "$RUN"/sess.* 2>/dev/null
+	trap 'exit 0' TERM INT
+	while :; do
+		if ! enabled; then
+			"$FRP" status 2>/dev/null | grep -q '"owner":"cloud"' && "$FRP" stop cloud disabled >/dev/null 2>&1
+			sleep 15 & wait $!
+			continue
+		fi
+		if ! load_ident; then
+			if do_enroll; then fails=0; else
+				fails=$((fails + 1))
+				slept=$((fails * 30)); [ "$slept" -gt 600 ] && slept=600
+				sleep "$slept" & wait $!
+				continue
+			fi
+		fi
+		do_hello >/dev/null 2>&1
+		sleep "$HELLO_EVERY" & wait $!
+	done
+}
+
+# 读 stdin 的命令只有 cmd；其余子命令的参数全是白名单校验过的字段
+case "$1" in
+	run) do_run ;;
+	mqttd) do_mqttd ;;
+	cmd) do_cmd ;;
+	status) do_status ;;
+	hello) do_hello >/dev/null 2>&1; do_status ;;
+	bind-code) do_bind_code ;;
+	unbind) do_unbind ;;
+	stop-session) do_stop_session ;;
+	enable) do_enable ;;
+	disable) do_disable ;;
+	start-session) do_session "$2" "$3" "$4" ;;
+	hmac) hmac_sha256 "$2" "$3" && echo "$HMAC" ;;      # 自测用
+	*) echo "用法: $0 run|mqttd|cmd|status|hello|bind-code|unbind|stop-session|enable|disable" >&2; exit 2 ;;
+esac

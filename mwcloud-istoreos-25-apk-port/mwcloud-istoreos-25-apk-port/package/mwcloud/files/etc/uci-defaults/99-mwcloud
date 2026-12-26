@@ -1,0 +1,5 @@
+#!/bin/sh
+# 幂等：登记开机自启(init 本身带开关门控，默认关闭时什么都不会启动)
+chmod 0755 /etc/init.d/mwcloud /usr/sbin/mwcloud /usr/libexec/mwrt-frp 2>/dev/null
+/etc/init.d/mwcloud enable 2>/dev/null
+exit 0
