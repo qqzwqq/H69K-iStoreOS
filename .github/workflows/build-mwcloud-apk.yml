@@ -137,8 +137,8 @@ jobs:
           OUT="$GITHUB_WORKSPACE/mwcloud-apk-output"
           mkdir -p "$OUT"
           mapfile -t matches < <(find bin/packages -type f -name 'mwcloud-*.apk' -print)
-          if [ "${#matches[@]" -ne 1 ]; then
-            echo "::error::Expected exactly one mwcloud APK; found ${#matches[@]}."
+          if [ "${#matches[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one mwcloud APK; found ${#matches[@]}}."
             find bin/packages -type f -name '*.apk' -print | sort | tail -n 100
             exit 1
           fi
