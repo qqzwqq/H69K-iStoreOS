@@ -49,23 +49,7 @@ define Package/mwcloud/install
 	$(INSTALL_DATA) ./files/www/luci-static/resources/mwcloud/mwqr.js $(1)/www/luci-static/resources/mwcloud/mwqr.js
 	$(INSTALL_DIR) $(1)/www/luci-static/resources/app-icons $(1)/lib/apk/meta
 	$(INSTALL_DATA) ./files/www/luci-static/resources/app-icons/mwcloud.png $(1)/www/luci-static/resources/app-icons/mwcloud.png
-	cat > $(1)/lib/apk/meta/mwcloud.json <<'EOF'
-{
-  "name": "mwcloud",
-  "title": "MWRT 云远程访问",
-  "title_en": "MWRT Cloud Remote",
-  "entry": "/cgi-bin/luci/admin/services/mwcloud",
-  "author": "MWRT",
-  "website": "https://www.mwrt.net",
-  "version": "1.0",
-  "release": 4,
-  "arch": ["aarch64_generic"],
-  "description": "MWRT 云远程访问管理组件，提供设备绑定、云端状态管理及按需远程访问功能。",
-  "description_en": "MWRT cloud remote access management with device binding, cloud status and on-demand remote access.",
-  "tags": ["net", "service"],
-  "depends": ["curl", "ca-bundle", "uci", "luci-base", "luci-compat", "luci-lua-runtime"]
-}
-EOF
+	$(INSTALL_DATA) ./files/lib/apk/meta/mwcloud.json $(1)/lib/apk/meta/mwcloud.json
 endef
 
 define Package/mwcloud/postinst
@@ -90,7 +74,7 @@ endef
 define Package/mwcloud/postrm
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT:-}" ] && exit 0
-case "$${{1:-remove}" in
+case "$${1:-remove}" in
   remove|purge)
     rm -rf /etc/mwcloud /tmp/mwcloud /tmp/mwrt-frp
     rm -f /etc/rc.d/S96mwcloud /etc/rc.d/K12mwcloud
