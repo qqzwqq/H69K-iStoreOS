@@ -1,0 +1,187 @@
+name: Build MWRT Cloud Control APKs
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - build-25.12
+    paths:
+      - "mwcloud-istoreos-25-apk-port/**"
+      - ".github/workflows/build-mwcloud-apk.yml"
+
+permissions:
+  contents: read
+
+env:
+  TZ: Asia/Shanghai
+  REPO_URL: https://github.com/istoreos/istoreos
+  REPO_BRANCH: istoreos-25.12
+
+jobs:
+  build-mwcloud-apks:
+    name: Build H69K iStoreOS 25.12 APK packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+
+    steps:
+      - name: Checkout H69K customization repository
+        uses: actions/checkout@v4
+        with:
+          ref: build-25.12
+
+      - name: Install build dependencies
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang flex bison g++ gawk \
+            gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev \
+            python3 python3-dev rsync unzip zlib1g-dev file wget curl cpio perl \
+            time device-tree-compiler libelf-dev python3-pip python3-venv \
+            python3-pyelftools swig pkg-config
+
+      - name: Clone iStoreOS 25.12 source and prepare feeds
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          git clone --depth=1 --branch "$REPO_BRANCH" "$REPO_URL" openwrt
+          cd openwrt
+          echo "===== iStoreOS source revision ====="
+          git log -1 --oneline
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Add MWRT package sources
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd openwrt
+          SRC="$GITHUB_WORKSPACE/mwcloud-istoreos-25-apk-port/mwcloud-istoreos-25-apk-port/package"
+          test -s "$SRC/mwcloud/Makefile"
+          test -s "$SRC/luci-app-mwcloud/Makefile"
+          test -s "$SRC/app-meta-mwcloud/Makefile"
+
+          rm -rf package/mwcloud package/luci-app-mwcloud package/app-meta-mwcloud
+          cp -a "$SRC/mwcloud" package/mwcloud
+          cp -a "$SRC/luci-app-mwcloud" package/luci-app-mwcloud
+          cp -a "$SRC/app-meta-mwcloud" package/app-meta-mwcloud
+
+          # Use the official iStoreOS app-meta helper. Pin the source revision
+          # so metadata layout and APK-v3 paths are reproducible.
+          META_REPO="$RUNNER_TEMP/openwrt-app-meta"
+          META_REV=058d126771ac93248e23050ab6f3c7a81c728616
+          git init "$META_REPO"
+          git -C "$META_REPO" remote add origin https://github.com/istoreos/openwrt-app-meta.git
+          git -C "$META_REPO" fetch --depth=1 origin "$META_REV"
+          git -C "$META_REPO" checkout --detach FETCH_HEAD
+          test "$(git -C "$META_REPO" rev-parse HEAD)" = "$META_REV"
+          install -m 0644 "$META_REPO/meta.mk" package/meta.mk
+
+          # The iStore metadata Makefile consumes logo.png and writes metadata
+          # to lib/apk/meta when CONFIG_USE_APK is enabled.
+          test -s "$SRC/app-meta-mwcloud/files/www/luci-static/resources/app-icons/mwcloud.png"
+          install -m 0644 \
+            "$SRC/app-meta-mwcloud/files/www/luci-static/resources/app-icons/mwcloud.png" \
+            package/app-meta-mwcloud/logo.png
+
+          echo "MWRT package source files:"
+          find package/mwcloud package/luci-app-mwcloud package/app-meta-mwcloud -type f -printf '%p (%s bytes)\\n' | sort
+
+      - name: Configure H69K ARM64 APK package build
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd openwrt
+          cat > .config <<'EOF'
+          CONFIG_TARGET_rockchip=y
+          CONFIG_TARGET_rockchip_armv8=y
+          CONFIG_TARGET_MULTI_PROFILE=y
+          CONFIG_TARGET_DEVICE_rockchip_armv8_DEVICE_hinlink_opc-h6xk=y
+
+          CONFIG_PACKAGE_mwcloud=y
+          CONFIG_PACKAGE_luci-app-mwcloud=y
+          CONFIG_PACKAGE_app-meta-mwcloud=y
+
+          CONFIG_PACKAGE_curl=y
+          CONFIG_PACKAGE_ca-bundle=y
+          CONFIG_PACKAGE_uci=y
+          CONFIG_PACKAGE_luci-base=y
+          CONFIG_PACKAGE_luci-compat=y
+          CONFIG_PACKAGE_luci-lua-runtime=y
+          EOF
+          make defconfig
+          echo "===== Verify target architecture and APK package manager ====="
+          grep -E '^(CONFIG_TARGET_rockchip=|CONFIG_TARGET_rockchip_armv8=|CONFIG_TARGET_DEVICE_rockchip_armv8_DEVICE_hinlink_opc-h6xk=|CONFIG_USE_APK=)' .config
+          grep -qx 'CONFIG_USE_APK=y' .config || {
+            echo "::error::This source configuration is not using APK v3; refusing to produce packages."
+            exit 1
+          }
+          for pkg in mwcloud luci-app-mwcloud app-meta-mwcloud curl ca-bundle uci luci-base luci-compat luci-lua-runtime; do
+            grep -qx "CONFIG_PACKAGE_${pkg}=y" .config || {
+              echo "::error::Required package selection did not survive defconfig: ${pkg}"
+              exit 1
+            }
+          done
+
+      - name: Download sources and build host tools / target toolchain
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd openwrt
+          make download -j2
+          make tools/install -j2
+          make toolchain/install -j2
+
+      - name: Compile selected packages as APK v3
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd openwrt
+          LOG="$GITHUB_WORKSPACE/mwcloud-apk-build.log"
+          make package/compile -j2 V=s 2>&1 | tee "$LOG"
+
+          echo "===== Verify all three MWRT APKs were produced ====="
+          OUT="$GITHUB_WORKSPACE/mwcloud-apk-output"
+          mkdir -p "$OUT"
+          for pkg in mwcloud luci-app-mwcloud app-meta-mwcloud; do
+            mapfile -t matches < <(find bin/packages -type f -name "${pkg}-*.apk" -print)
+            if [ "${#matches[@]}" -ne 1 ]; then
+              echo "::error::Expected exactly one APK for ${pkg}; found ${#matches[@]}."
+              find bin/packages -type f -name '*.apk' -print | sort | tail -n 100
+              exit 1
+            fi
+            cp -f "${matches[0]}" "$OUT/"
+            file "$OUT/$(basename "${matches[0]}")"
+          done
+
+          (
+            cd "$OUT"
+            sha256sum *.apk > SHA256SUMS.txt
+            printf '%s\\n' \
+              "Target: HINLINK OPC-H69K (rockchip/armv8)" \
+              "Architecture: aarch64_generic" \
+              "Package format: iStoreOS 25.12 APK v3" \
+              "Cloud service default: disabled" > BUILD-MANIFEST.txt
+          )
+          ls -lh "$OUT"
+
+      - name: Upload MWRT APK test packages
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MWRT-Cloud-Control-iStoreOS-25.12-H69K-APKs
+          path: |
+            mwcloud-apk-output/*.apk
+            mwcloud-apk-output/SHA256SUMS.txt
+            mwcloud-apk-output/BUILD-MANIFEST.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MWRT-Cloud-Control-APK-Build-Log
+          path: mwcloud-apk-build.log
+          if-no-files-found: warn
+          retention-days: 14
