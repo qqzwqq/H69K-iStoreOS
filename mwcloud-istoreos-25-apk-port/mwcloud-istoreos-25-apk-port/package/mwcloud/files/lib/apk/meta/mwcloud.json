@@ -1,0 +1,15 @@
+{
+  "name": "mwcloud",
+  "title": "MWRT 云远程访问",
+  "title_en": "MWRT Cloud Remote",
+  "entry": "/cgi-bin/luci/admin/services/mwcloud",
+  "author": "MWRT",
+  "website": "https://www.mwrt.net",
+  "version": "1.0",
+  "release": 4,
+  "arch": ["aarch64_generic"],
+  "description": "MWRT 云远程访问管理组件，提供设备绑定、云端状态管理及按需远程访问功能。",
+  "description_en": "MWRT cloud remote access management with device binding, cloud status and on-demand remote access.",
+  "tags": ["net", "service"],
+  "depends": ["curl", "ca-bundle", "uci", "luci-base", "luci-compat", "luci-lua-runtime"]
+}
