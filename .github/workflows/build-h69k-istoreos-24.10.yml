@@ -225,6 +225,697 @@ jobs:
           test -s package/feeds/nas_packages/quickstart-netpolicy/Makefile -o -s package/feeds/nas_packages/net/quickstart-netpolicy/Makefile
           test -s package/feeds/nas_luci/luci-app-quickstart/Makefile -o -s package/feeds/nas_luci/luci/luci-app-quickstart/Makefile
 
+      # Sync the official Argon theme source on every firmware build.
+      - name: Sync official Argon theme
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd openwrt
+
+          ARGON_DIR="package/luci-theme-argon"
+          rm -rf "$ARGON_DIR"
+          git clone --depth=1 https://github.com/jerrykuku/luci-theme-argon.git "$ARGON_DIR"
+
+          test -s "$ARGON_DIR/Makefile"
+          grep -q '^LUCI_TITLE:=Argon Theme
+      - name: Prepare H69K custom packages
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd openwrt
+
+          SCRIPT="$GITHUB_WORKSPACE/scripts/prepare-h69k-24.10.sh"
+
+          if [ ! -s "$SCRIPT" ]; then
+            echo "::error::找不到自定义软件包准备脚本：$SCRIPT"
+            exit 1
+          fi
+
+          chmod +x "$SCRIPT"
+          "$SCRIPT"
+
+          # Add the independent MT5700 homepage card without replacing the official QuickStart cards.
+          CARD_SOURCE="$GITHUB_WORKSPACE/luci-app-quickstart-mt5700-source"
+          test -s "$CARD_SOURCE/Makefile"
+          test -s "$CARD_SOURCE/root/usr/share/quickstart/cards.d/mt5700.json"
+          test -s "$CARD_SOURCE/root/usr/lib/lua/luci/controller/quickstart_mt5700.lua"
+          test -s "$CARD_SOURCE/root/www/luci-static/quickstart-mt5700/mt5700.0b16cafe.js"
+          grep -q 'PKG_VERSION:=0.1.24' "$CARD_SOURCE/Makefile"
+          python3 -m json.tool "$CARD_SOURCE/root/usr/share/quickstart/cards.d/mt5700.json" >/dev/null
+          rm -rf package/luci-app-quickstart-mt5700
+          mkdir -p package/luci-app-quickstart-mt5700
+          cp -a "$CARD_SOURCE/." package/luci-app-quickstart-mt5700/
+          test -s package/luci-app-quickstart-mt5700/Makefile
+          echo "QuickStart MT5700 v0.1.24 independent card source prepared."
+
+          # Build DiskMan from its upstream source. The source repository includes
+          # the Simplified Chinese PO catalog; luci.mk generates the i18n package.
+          rm -rf /tmp/luci-app-diskman package/luci-app-diskman
+          git clone --depth=1 --branch master \
+            https://github.com/lisaac/luci-app-diskman.git \
+            /tmp/luci-app-diskman
+          test -s /tmp/luci-app-diskman/applications/luci-app-diskman/Makefile
+          test -s /tmp/luci-app-diskman/applications/luci-app-diskman/po/zh-cn/diskman.po
+          mkdir -p package/luci-app-diskman
+          cp -a /tmp/luci-app-diskman/applications/luci-app-diskman/. \
+            package/luci-app-diskman/
+          test -s package/luci-app-diskman/Makefile
+          echo "DiskMan source and Simplified Chinese translation prepared."
+          grep -E '^(PKG_NAME|PKG_VERSION|PKG_RELEASE):=' package/luci-app-diskman/Makefile || true
+
+      # 10. 为 H69K 内置 SSD1306 OLED 屏幕集成 LuCI 插件
+      - name: Add H69K SSD1306 OLED package
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd openwrt
+
+          rm -rf /tmp/luci-app-oled package/luci-app-oled
+          git init /tmp/luci-app-oled
+          git -C /tmp/luci-app-oled remote add origin https://github.com/NateLol/luci-app-oled.git
+          git -C /tmp/luci-app-oled fetch --depth=1 origin ad7132558b2b66a88d7c491d5fbaec532cc2e9e1
+          git -C /tmp/luci-app-oled checkout --detach FETCH_HEAD
+          test "$(git -C /tmp/luci-app-oled rev-parse HEAD)" = "ad7132558b2b66a88d7c491d5fbaec532cc2e9e1"
+
+          test -s /tmp/luci-app-oled/luci-app-oled/Makefile
+          mkdir -p package/luci-app-oled
+          cp -a /tmp/luci-app-oled/luci-app-oled/. package/luci-app-oled/
+
+          # H69K's built-in SSD1306 is wired to RK3568 I2C5, not I2C0.
+          python3 - <<'PY'
+          from pathlib import Path
+
+          replacements = {
+              "luasrc/model/cbi/oled/setting.lua": (
+                  "o.default='/dev/i2c-0'",
+                  "o.default='/dev/i2c-5'",
+              ),
+              "root/etc/config/oled": (
+                  "option path '/dev/i2c-0'",
+                  "option path '/dev/i2c-5'",
+              ),
+              "src/I2C_Library/I2C.h": (
+                  '#define I2C_DEV0_PATH "/dev/i2c-0"',
+                  '#define I2C_DEV0_PATH "/dev/i2c-5"',
+              ),
+          }
+
+          for relative, (old, new) in replacements.items():
+              path = Path("package/luci-app-oled") / relative
+              if not path.is_file():
+                  raise SystemExit(f"Missing expected OLED source file: {path}")
+              text = path.read_text()
+              if new in text:
+                  print(f"Already configured for I2C5: {path}")
+                  continue
+              if text.count(old) != 1:
+                  raise SystemExit(f"Expected exactly one I2C0 default in {path}")
+              path.write_text(text.replace(old, new, 1))
+              print(f"Set H69K I2C5 default in {path}")
+          PY
+
+          test -s package/luci-app-oled/Makefile
+          grep -Fq "o.default='/dev/i2c-5'" package/luci-app-oled/luasrc/model/cbi/oled/setting.lua
+          grep -Fq "option path '/dev/i2c-5'" package/luci-app-oled/root/etc/config/oled
+          grep -Fq '#define I2C_DEV0_PATH "/dev/i2c-5"' package/luci-app-oled/src/I2C_Library/I2C.h
+          test -s package/luci-app-oled/root/etc/init.d/oled
+          grep -Fq 'hinlink,opc-h69k)' package/luci-app-oled/root/etc/uci-defaults/oled
+          grep -Fq "uci_write_config '/dev/i2c-5' 1 1 eth0" package/luci-app-oled/root/etc/uci-defaults/oled
+          echo "H69K SSD1306 OLED package prepared; its board defaults enable I2C5, rotation, and network-speed display."
+
+      # 10. 添加 OpenClash
+      - name: Add OpenClash
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd openwrt
+
+          rm -rf /tmp/OpenClash package/luci-app-openclash
+
+          git clone --depth=1 \
+            --branch master \
+            https://github.com/vernesong/OpenClash.git \
+            /tmp/OpenClash
+
+          test -s /tmp/OpenClash/luci-app-openclash/Makefile
+
+          mkdir -p package/luci-app-openclash
+          cp -a /tmp/OpenClash/luci-app-openclash/. \
+            package/luci-app-openclash/
+
+          echo "OpenClash source check passed."
+
+      # 11. 添加 MT5700
+      - name: Add MT5700 package
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd openwrt
+
+          rm -rf package/luci-app-mt5700
+
+          git clone --depth=1 \
+            --branch main \
+            https://github.com/qqzwqq/luci-app-mt5700.git \
+            package/luci-app-mt5700
+
+          test -s package/luci-app-mt5700/Makefile
+          test -s package/luci-app-mt5700/src/Makefile
+          test -s package/luci-app-mt5700/src/rust/Cargo.toml
+
+          echo "MT5700 source check passed."
+          grep -E '^(PKG_NAME|PKG_VERSION|PKG_RELEASE)[[:space:]]*[:?+]?=' \
+            package/luci-app-mt5700/Makefile || true
+
+      # 12. 恢复 Rust Cargo 缓存
+      - name: Restore Rust Cargo cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cargo-home/registry
+            .cargo-home/git
+            openwrt/package/luci-app-mt5700/src/rust/target
+          key: cargo-${{ runner.os }}-${{ env.REPO_BRANCH }}-${{ hashFiles('openwrt/package/luci-app-mt5700/src/rust/Cargo.toml', 'openwrt/package/luci-app-mt5700/src/rust/Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            cargo-${{ runner.os }}-${{ env.REPO_BRANCH }}-${{ hashFiles('openwrt/package/luci-app-mt5700/src/rust/Cargo.toml', 'openwrt/package/luci-app-mt5700/src/rust/Cargo.lock') }}-
+            cargo-${{ runner.os }}-${{ env.REPO_BRANCH }}-
+
+      # 13. 加载 H69K 配置
+      - name: Generate H69K configuration
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd openwrt
+
+          CONFIG_FILE="$GITHUB_WORKSPACE/rk35xx/h69k-24.10.config"
+
+          if [ ! -s "$CONFIG_FILE" ]; then
+            echo "::error::H69K 配置文件不存在或为空：$CONFIG_FILE"
+            exit 1
+          fi
+
+          cp "$CONFIG_FILE" .config
+
+          cat >> .config <<'EOF'
+
+          CONFIG_PACKAGE_luci-app-mt5700=y
+          CONFIG_PACKAGE_luci-i18n-mt5700-zh-cn=y
+          CONFIG_CCACHE=y
+          CONFIG_TARGET_KERNEL_PARTSIZE=64
+          CONFIG_TARGET_ROOTFS_PARTSIZE=1024
+          EOF
+
+          echo "H69K configuration loaded."
+
+          grep -E \
+            'CONFIG_TARGET_(rockchip|rockchip_armv8|DEVICE_rockchip_armv8_DEVICE_hinlink_opc-h6xk)=y|CONFIG_PACKAGE_(luci-app-mt5700|luci-i18n-mt5700-zh-cn|luci-app-openclash|luci-app-fan-h69k|docker|dockerd|adguardhome|luci-app-adguardhome)=y|CONFIG_CCACHE=y' \
+            .config || true
+
+      # 14. 整理并验证最终配置
+      - name: Resolve and verify configuration
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd openwrt
+
+          echo "===== 1. 整理配置 ====="
+          make defconfig
+          echo "===== Verify online OTA is disabled for custom firmware ====="
+          if grep -qxF 'CONFIG_PACKAGE_luci-app-ota=y' .config; then
+            echo "::error::Online OTA must not be included in the customized H69K firmware"
+            exit 1
+          fi
+          grep -qxF '# CONFIG_PACKAGE_luci-app-ota is not set' .config || {
+            echo "::error::Could not verify that luci-app-ota is disabled"
+            exit 1
+          }
+          echo "Online OTA is disabled."
+
+          echo "===== 验证内核分区大小 ====="
+          grep '^CONFIG_TARGET_KERNEL_PARTSIZE=' .config
+
+          if ! grep -qx 'CONFIG_TARGET_KERNEL_PARTSIZE=64' .config; then
+          echo "::error::CONFIG_TARGET_KERNEL_PARTSIZE 未生效为 64"
+          exit 1
+          fi
+
+          echo "内核分区大小验证通过：64 MiB"
+
+          echo "===== 2. 检查 dnsmasq 配置 ====="
+          grep -E \
+            '^(CONFIG_PACKAGE_dnsmasq(-full)?=y|# CONFIG_PACKAGE_dnsmasq(-full)? is not set)$' \
+            .config || true
+
+          if grep -qx 'CONFIG_PACKAGE_dnsmasq-full=y' .config; then
+            if grep -qx 'CONFIG_PACKAGE_dnsmasq=y' .config; then
+              sed -i '/^CONFIG_PACKAGE_dnsmasq=y$/d' .config
+              echo '# CONFIG_PACKAGE_dnsmasq is not set' >> .config
+              make defconfig
+            fi
+          fi
+
+          if grep -qx 'CONFIG_PACKAGE_dnsmasq=y' .config &&
+             grep -qx 'CONFIG_PACKAGE_dnsmasq-full=y' .config; then
+            echo "::error::dnsmasq 与 dnsmasq-full 同时启用"
+            exit 1
+          fi
+
+          echo "===== 验证根文件系统分区大小 ====="
+          grep '^CONFIG_TARGET_ROOTFS_PARTSIZE=' .config || true
+          if ! grep -qx 'CONFIG_TARGET_ROOTFS_PARTSIZE=1024' .config; then
+            echo "::error::CONFIG_TARGET_ROOTFS_PARTSIZE 未生效为 1024，请检查 iStoreOS 配置项"
+            exit 1
+          fi
+
+          echo "根文件系统分区大小验证通过：1024 MiB（约 1 GiB）"
+
+          check_config() {
+            local key="$1"
+            if ! grep -qxF "${key}=y" .config; then
+              echo "::error::缺少必要配置：${key}=y"
+              exit 1
+            fi
+          }
+
+          echo "===== 3. 验证 H69K 目标 ====="
+          check_config CONFIG_TARGET_rockchip
+          check_config CONFIG_TARGET_rockchip_armv8
+          check_config CONFIG_TARGET_DEVICE_rockchip_armv8_DEVICE_hinlink_opc-h6xk
+
+          echo "===== 4. 验证 Web 管理服务 ====="
+          check_config CONFIG_PACKAGE_uhttpd
+          check_config CONFIG_PACKAGE_uhttpd-mod-ubus
+          check_config CONFIG_PACKAGE_luci
+
+          echo "===== 5. 验证自定义软件包和首页向导 ====="
+          check_config CONFIG_PACKAGE_luci-app-fan-h69k
+          check_config CONFIG_PACKAGE_luci-app-openclash
+          check_config CONFIG_PACKAGE_luci-app-mt5700
+          check_config CONFIG_PACKAGE_luci-app-oled
+          check_config CONFIG_PACKAGE_luci-i18n-oled-zh-cn
+          check_config CONFIG_PACKAGE_kmod-i2c-core
+          check_config CONFIG_PACKAGE_i2c-tools
+          check_config CONFIG_PACKAGE_quickstart
+          check_config CONFIG_PACKAGE_quickstart-netpolicy
+          check_config CONFIG_PACKAGE_luci-app-quickstart
+          check_config CONFIG_PACKAGE_luci-app-quickstart-mt5700
+          check_config CONFIG_PACKAGE_luci-app-store
+
+          echo "===== 6. 验证 RAID 与磁盘管理组件 ====="
+          check_config CONFIG_PACKAGE_mdadm
+          check_config CONFIG_PACKAGE_kmod-md-mod
+          check_config CONFIG_PACKAGE_kmod-md-raid0
+          check_config CONFIG_PACKAGE_kmod-md-raid1
+          check_config CONFIG_PACKAGE_kmod-md-raid10
+          check_config CONFIG_PACKAGE_kmod-md-raid456
+          check_config CONFIG_PACKAGE_smartmontools
+          check_config CONFIG_PACKAGE_lsblk
+          check_config CONFIG_PACKAGE_parted
+          check_config CONFIG_PACKAGE_luci-app-diskman
+          check_config CONFIG_PACKAGE_luci-i18n-diskman-zh-cn
+          check_config CONFIG_PACKAGE_luci-compat
+          check_config CONFIG_PACKAGE_swap-utils
+          check_config CONFIG_PACKAGE_blkid
+          check_config CONFIG_PACKAGE_e2fsprogs
+
+          echo "===== 验证 SFTP 和文件管理组件 ====="
+          check_config CONFIG_PACKAGE_openssh-sftp-server
+          check_config CONFIG_PACKAGE_rpcd-mod-file
+          check_config CONFIG_PACKAGE_luci-lib-fs
+          check_config CONFIG_PACKAGE_luci-app-filetransfer
+
+          echo "===== 验证磁盘总线、文件系统和诊断工具 ====="
+          for package in \
+            kmod-scsi-core kmod-ata-core kmod-ata-ahci \
+            kmod-ata-ahci-platform kmod-ata-ahci-dwc \
+            kmod-usb-storage kmod-usb-storage-uas kmod-nvme kmod-mmc kmod-loop \
+            kmod-fs-ext4 kmod-fs-vfat kmod-fs-exfat kmod-fs-ntfs3 \
+            kmod-fs-btrfs kmod-fs-xfs kmod-fs-hfs kmod-fs-hfsplus \
+            kmod-fs-jfs kmod-fs-udf kmod-fuse \
+            lsblk blkid lscpu strace sysstat lrzsz losetup; do
+            check_config "CONFIG_PACKAGE_${package}"
+          done
+
+          echo "===== 6. 验证 ccache 配置 ====="
+          if grep -qx 'CONFIG_CCACHE=y' .config; then
+            echo "CONFIG_CCACHE=y"
+          else
+            echo "::warning::CONFIG_CCACHE 未保留在最终配置中"
+          fi
+
+          echo "===== 7. 最终 DNS 配置 ====="
+          grep -E \
+            '^(CONFIG_PACKAGE_dnsmasq(-full)?=y|# CONFIG_PACKAGE_dnsmasq(-full)? is not set)$' \
+            .config || true
+
+          echo "===== Verify broad Wi-Fi driver and firmware coverage ====="
+          for package in \
+            kmod-ath \
+            kmod-ath5k \
+            kmod-ath9k \
+            kmod-ath9k-htc \
+            kmod-ath10k \
+            kmod-ath11k \
+            kmod-ath11k-pci \
+            kmod-ath12k \
+            kmod-carl9170 \
+            kmod-b43 \
+            kmod-brcmsmac \
+            kmod-brcmfmac \
+            kmod-brcmutil \
+            kmod-iwlwifi \
+            kmod-mwl8k \
+            kmod-mwifiex-pcie \
+            kmod-mwifiex-sdio \
+            kmod-rt61-pci \
+            kmod-rt73-usb \
+            kmod-rt2800-usb \
+            kmod-rt2800-pci \
+            kmod-rtl8xxxu \
+            kmod-rtlwifi \
+            kmod-rtlwifi-usb \
+            kmod-rtl8192cu \
+            kmod-rtl8192ce \
+            kmod-rtl8192de \
+            kmod-rtl8192du \
+            kmod-rtl8192se \
+            kmod-rtl8723be \
+            kmod-rtl8723bs \
+            kmod-rtl8821ae \
+            kmod-rtw88-8821au \
+            kmod-rtw88-8812au \
+            kmod-rtw88-8821cu \
+            kmod-rtw88-8822bu \
+            kmod-rtw89-8851be \
+            kmod-rtw89-8852ae \
+            kmod-rtw89-8852be \
+            kmod-rtw89-8852ce \
+            kmod-rtw89-8922ae \
+            kmod-mt7601u \
+            kmod-mt76x0u \
+            kmod-mt76x2u \
+            kmod-mt7663u \
+            kmod-mt7921u \
+            kmod-mt7921e \
+            kmod-mt7925u \
+            kmod-mt7925e \
+            kmod-mt7915e \
+            kmod-mt7996e \
+            ath10k-firmware-qca6174 \
+            ath10k-firmware-qca9377 \
+            ath10k-firmware-qca988x \
+            ath10k-firmware-qca99x0 \
+            ath11k-firmware-wcn6750 \
+            ath11k-firmware-wcn6855 \
+            iwlwifi-firmware-iwl7260 \
+            iwlwifi-firmware-iwl7265 \
+            iwlwifi-firmware-iwl8265 \
+            iwlwifi-firmware-iwl9260 \
+            iwlwifi-firmware-ax200 \
+            iwlwifi-firmware-ax201 \
+            iwlwifi-firmware-ax210 \
+            iwlwifi-firmware-ax211 \
+            iwlwifi-firmware-ax411 \
+            iwlwifi-firmware-be200 \
+            kmod-mt7915-firmware \
+            kmod-mt7922-firmware \
+            kmod-mt7925-firmware \
+            kmod-mt7992-firmware \
+            kmod-mt7996-firmware; do
+            check_config "CONFIG_PACKAGE_${package}"
+          done
+          echo "Wi-Fi driver/firmware configuration checks passed."
+
+          echo "===== H69K 配置检查完成 ====="
+
+      # 15. 下载并编译，保存完整日志
+      - name: Compile H69K firmware
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd openwrt
+
+          LOG="$GITHUB_WORKSPACE/build.log"
+          touch "$LOG"
+
+          export CARGO_HOME="$GITHUB_WORKSPACE/.cargo-home"
+          # Pin MT5700 to the rustup toolchain installed by this workflow.
+          # OpenWrt may prepend staging_dir/host/bin, whose rustc can lack target std.
+          export PATH="$CARGO_HOME/bin:$PATH"
+          export CARGO="$CARGO_HOME/bin/cargo"
+          export RUSTC="$CARGO_HOME/bin/rustc"
+          export CCACHE_DIR="$GITHUB_WORKSPACE/.ccache"
+          export CCACHE_BASEDIR="$GITHUB_WORKSPACE/openwrt"
+          export CCACHE_COMPRESS=1
+          export CCACHE_MAXSIZE=10G
+          export CCACHE_COMPILERCHECK=content
+          export PATH="/usr/lib/ccache:$PATH"
+
+          echo "===== ccache executable and configuration ====="
+          command -v ccache
+          ccache --show-config | grep -E '^(cache_dir|compression|base_dir|compiler_check)' || true
+          echo "===== ccache wrappers ====="
+          ls -l /usr/lib/ccache 2>/dev/null | head -n 30 || true
+
+          export CCACHE_DIR="$GITHUB_WORKSPACE/.ccache"
+          export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=aarch64-openwrt-linux-musl-gcc
+          export CC_aarch64_unknown_linux_musl=aarch64-openwrt-linux-musl-gcc
+          export AR_aarch64_unknown_linux_musl=aarch64-openwrt-linux-musl-ar
+
+          echo "===== ccache status before build ====="
+          ccache -s | tee -a "$LOG"
+          ccache -z
+
+          # 无论编译成功或失败，退出时都输出本次编译的 ccache 命中统计
+          report_ccache() {
+            rc=$?
+            echo "===== ccache final statistics (exit code: $rc) =====" | tee -a "$LOG"
+            ccache -s 2>&1 | tee -a "$LOG" || true
+            return "$rc"
+          }
+          trap report_ccache EXIT
+
+          JOBS="$(nproc)"
+          echo "===== Build parallelism ====="
+          echo "Detected CPU cores: $JOBS"
+          echo "Using make -j$JOBS"
+
+          echo "===== Downloading sources ====="
+          make download -j"$JOBS" 2>&1 | tee -a "$LOG"
+
+          echo "===== Starting firmware compilation ====="
+          make -j"$JOBS" V=s 2>&1 | tee -a "$LOG"
+
+          echo "===== ccache status after build ====="
+          ccache -s | tee -a "$LOG"
+
+          echo "===== Build completed ====="
+
+      # 24.10 - Disable the upstream kmods feed when its ABI is not guaranteed to match this custom kernel.
+      - name: "24.10 - Prevent mismatched upstream kmods feed"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          mapfile -t ROOTFS_DIRS < <(
+            find openwrt/build_dir -type d -path '*/root-rockchip' -print
+          )
+          if [ "${#ROOTFS_DIRS[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one generated root-rockchip filesystem; found ${#ROOTFS_DIRS[@]}."
+            printf '%s\\n' "${ROOTFS_DIRS[@]}"
+            exit 1
+          fi
+          ROOTFS="${ROOTFS_DIRS[0]}"
+          echo "Firmware root filesystem: $ROOTFS"
+
+          python3 - "$ROOTFS/etc" <<'PY'
+          from pathlib import Path
+          import sys
+
+          etc = Path(sys.argv[1])
+          changed = []
+          for path in etc.rglob("*"):
+              if not path.is_file():
+                  continue
+              try:
+                  content = path.read_text()
+              except (UnicodeDecodeError, OSError):
+                  continue
+
+              lines = content.splitlines(keepends=True)
+              output = []
+              file_changed = False
+              for line in lines:
+                  stripped = line.lstrip()
+                  if "/kmods/" in line and stripped and not stripped.startswith("#"):
+                      indent = line[:len(line) - len(stripped)]
+                      output.append(indent + "# H69K: disabled; upstream kernel ABI is not guaranteed to match this custom build. " + stripped)
+                      file_changed = True
+                  else:
+                      output.append(line)
+
+              if file_changed:
+                  path.write_text("".join(output))
+                  changed.append(str(path))
+
+          if not changed:
+              raise SystemExit("No active kmods repository entry was found under the generated /etc; refusing to silently skip validation.")
+
+          for item in changed:
+              print(f"Disabled mismatched kmods source: {item}")
+
+          # Verify no active kmods URL remains in the generated firmware configuration.
+          for path in etc.rglob("*"):
+              if not path.is_file():
+                  continue
+              try:
+                  lines = path.read_text().splitlines()
+              except (UnicodeDecodeError, OSError):
+                  continue
+              for number, line in enumerate(lines, 1):
+                  if "/kmods/" in line and line.lstrip() and not line.lstrip().startswith("#"):
+                      raise SystemExit(f"Active kmods source remains: {path}:{number}: {line}")
+
+          print("Verified: no unverified upstream kmods feed remains enabled.")
+          PY
+
+          echo "Only the mismatched external kmods feed is disabled; already-installed kernel modules and other package feeds are unchanged."
+
+      # 16. 验证 TF 卡启动镜像确实生成且 gzip 完整
+      - name: Validate H69K TF combined image
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          OUT="openwrt/bin/targets/rockchip/armv8"
+          IMAGE="$OUT/istoreos-rockchip-armv8-hinlink_opc-h6xk-squashfs-squashfs-combined.img.gz"
+          SYSUPGRADE="$OUT/istoreos-rockchip-armv8-hinlink_opc-h6xk-squashfs-sysupgrade.img.gz"
+
+          test -s "$SYSUPGRADE"
+
+          echo "===== 检查根文件系统中的 Web 管理组件 ====="
+          ROOTFS="openwrt/build_dir/target-aarch64_generic_musl/root-rockchip"
+          test -x "$ROOTFS/usr/sbin/uhttpd" || {
+            echo "::error::根文件系统缺少可执行的 /usr/sbin/uhttpd"
+            exit 1
+          }
+          test -x "$ROOTFS/etc/init.d/uhttpd" || {
+            echo "::error::根文件系统缺少 /etc/init.d/uhttpd"
+            exit 1
+          }
+          test -e "$ROOTFS/www/cgi-bin/luci" || {
+            echo "::error::根文件系统缺少 LuCI 入口 /www/cgi-bin/luci"
+            exit 1
+          }
+          echo "uhttpd、启动脚本和 LuCI 入口均存在。"
+
+          if [ ! -s "$IMAGE" ]; then
+            echo "::error::没有生成 H69K TF 卡启动镜像 squashfs-combined.img.gz；停止发布，避免误把 sysupgrade 镜像当作 TF 启动镜像。"
+            echo "===== rockchip/armv8 image listing ====="
+            ls -lah "$OUT" || true
+            exit 1
+          fi
+
+          gzip -t "$IMAGE"
+          echo "TF combined image exists and gzip integrity check passed:"
+          ls -lh "$IMAGE" "$SYSUPGRADE"
+
+      # 15.1 显式保存缓存：即使后续镜像校验失败，也保留本次已下载/编译的缓存
+      - name: Save OpenWrt download cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: openwrt/dl
+          key: openwrt-dl-${{ runner.os }}-${{ env.REPO_BRANCH }}-${{ github.run_id }}
+
+      - name: Save ccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache
+          key: ccache-${{ runner.os }}-${{ env.REPO_BRANCH }}-${{ github.run_id }}
+
+      - name: Save Rust Cargo cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .cargo-home/registry
+            .cargo-home/git
+            openwrt/package/luci-app-mt5700/src/rust/target
+          key: cargo-${{ runner.os }}-${{ env.REPO_BRANCH }}-${{ hashFiles('openwrt/package/luci-app-mt5700/src/rust/Cargo.toml', 'openwrt/package/luci-app-mt5700/src/rust/Cargo.lock') }}-${{ github.run_id }}
+
+      # 16. 无论成功失败，都上传构建日志
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: H69K-iStoreOS-24.10-build-log
+          path: build.log
+          if-no-files-found: warn
+          retention-days: 7
+
+      # 17. 上传固件
+      - name: Upload firmware artifacts
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: H69K-iStoreOS-24.10-Firmware
+          path: |
+            openwrt/bin/targets/rockchip/armv8/*
+            !openwrt/bin/targets/rockchip/armv8/packages/
+          if-no-files-found: error
+          retention-days: 14
+
+      
+      # 18. 发布固件到 GitHub Releases（仅在编译及固件上传成功后执行）
+      - name: Publish firmware to GitHub Releases
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v24.10.8-h69k-${{ github.run_number }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: H69K iStoreOS 24.10.8 定制版（构建 #${{ github.run_number }}）
+          draft: false
+          prerelease: false
+          generate_release_notes: false
+          body: |
+            ## H69K iStoreOS 24.10 定制固件
+
+            适用于 HINLINK OPC-H69K（RK3568，设备配置 hinlink_opc-h6xk）。
+
+            ### 预装组件
+            - luci-app-mt5700
+            - luci-app-fan-h69k
+            - OpenClash
+            - AdGuard Home
+            - Docker / Dockerd
+            - DiskMan 磁盘管理（含简体中文）
+
+            ### 固件说明
+            - 基于 iStoreOS 24.10 分支构建
+            - 提供 SquashFS 和 EXT4 两种 sysupgrade 固件
+            - 额外提供同源码构建的 H69K TF 卡启动 combined 镜像
+            - 本 Release 由 GitHub Actions 在编译成功后自动创建
+            - 刷机前请确认设备型号并备份现有配置
+
+            **注意：** 编译成功不代表已经完成实机启动和所有功能验证。
+          files: |
+            openwrt/bin/targets/rockchip/armv8/istoreos-rockchip-armv8-hinlink_opc-h6xk-squashfs-sysupgrade.img.gz
+            openwrt/bin/targets/rockchip/armv8/istoreos-rockchip-armv8-hinlink_opc-h6xk-ext4-sysupgrade.img.gz
+            openwrt/bin/targets/rockchip/armv8/istoreos-rockchip-armv8-hinlink_opc-h6xk-squashfs-squashfs-combined.img.gz
+            openwrt/bin/targets/rockchip/armv8/sha256sums
+          fail_on_unmatched_files: true
+ "$ARGON_DIR/Makefile"
+          grep -q '^PKG_VERSION:=' "$ARGON_DIR/Makefile"
+          grep -qxF 'CONFIG_PACKAGE_luci-theme-argon=y' "$GITHUB_WORKSPACE/rk35xx/h69k-24.10.config"
+          if grep -qxF 'CONFIG_PACKAGE_luci-app-argon-config=y' "$GITHUB_WORKSPACE/rk35xx/h69k-24.10.config"; then
+            echo "::error::Legacy standalone luci-app-argon-config must not be selected with integrated Argon v3"
+            exit 1
+          fi
+
+          echo "===== Official Argon revision ====="
+          git -C "$ARGON_DIR" log -1 --format='%H %cs %s'
+          grep -E '^(PKG_VERSION|PKG_RELEASE):=' "$ARGON_DIR/Makefile"
+          echo "Official Argon source prepared for iStoreOS 24.10."
 
       # 9. 准备自定义软件包
       - name: Prepare H69K custom packages
