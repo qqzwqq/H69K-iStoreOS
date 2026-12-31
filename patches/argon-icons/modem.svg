@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <g fill="none" stroke="#000" stroke-width="58" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M512 174v470"/>
+    <path d="M430 644h164"/>
+    <path d="M512 174l-176 470M512 174l176 470"/>
+    <path d="M430 644l-82 168M594 644l82 168"/>
+    <path d="M430 812h164"/>
+    <path d="M296 310c-94 72-150 181-150 300"/>
+    <path d="M728 310c94 72 150 181 150 300"/>
+    <path d="M378 392c-55 47-88 116-88 190"/>
+    <path d="M646 392c55 47 88 116 88 190"/>
+  </g>
+  <path fill="#000" d="M412 864h200v64H412z"/>
+  <text x="512" y="590" text-anchor="middle" font-family="Arial,sans-serif" font-size="154" font-weight="700" fill="#000">5G</text>
+</svg>
