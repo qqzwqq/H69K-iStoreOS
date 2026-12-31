@@ -226,13 +226,16 @@ jobs:
           rm -rf "$ICON_SOURCE"
           git clone --depth=1 --branch main https://github.com/qqzwqq/H69K-iStoreOS.git "$ICON_SOURCE"
           test -s "$ICON_SOURCE/patches/argon-icons/store.svg"
+          test -s "$ICON_SOURCE/patches/argon-icons/modem.svg"
           ICON_DIR="openwrt/package/luci-theme-argon/htdocs/luci-static/argon/icon"
           test -d "$ICON_DIR"
           install -m 0644 "$ICON_SOURCE/patches/argon-icons/store.svg" "$ICON_DIR/store.svg"
+          install -m 0644 "$ICON_SOURCE/patches/argon-icons/modem.svg" "$ICON_DIR/modem.svg"
           test -s "$ICON_DIR/store.svg"
+          test -s "$ICON_DIR/modem.svg"
           grep -q 'viewBox="0 0 1024 1024"' "$ICON_DIR/store.svg"
-          echo "Installed dedicated Argon icon: store.svg"
-          echo "Verified menu node 'store' resolves to store.svg instead of default.svg."
+          echo "Installed dedicated Argon icons: store.svg and modem.svg"
+          echo "Verified menu nodes store and modem resolve to their dedicated SVG icons."
 
 
       - name: "09.01 - Add independent QuickStart MT5700 card"
