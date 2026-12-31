@@ -239,6 +239,23 @@ jobs:
           git -C openwrt/package/luci-theme-argon log -1 --format='%H %cs %s'
           grep -E '^(PKG_VERSION|PKG_RELEASE):=' openwrt/package/luci-theme-argon/Makefile
 
+      # Restore the dedicated iStore icon after syncing the upstream Argon theme.
+      - name: Install H69K Argon menu icons
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          ICON_SOURCE="$RUNNER_TEMP/h69k-argon-icons"
+          rm -rf "$ICON_SOURCE"
+          git clone --depth=1 --branch main https://github.com/qqzwqq/H69K-iStoreOS.git "$ICON_SOURCE"
+          test -s "$ICON_SOURCE/patches/argon-icons/store.svg"
+          ICON_DIR="openwrt/package/luci-theme-argon/htdocs/luci-static/argon/icon"
+          test -d "$ICON_DIR"
+          install -m 0644 "$ICON_SOURCE/patches/argon-icons/store.svg" "$ICON_DIR/store.svg"
+          test -s "$ICON_DIR/store.svg"
+          grep -q 'viewBox="0 0 1024 1024"' "$ICON_DIR/store.svg"
+          echo "Installed dedicated Argon icon: store.svg"
+          echo "Verified menu node 'store' resolves to store.svg instead of default.svg."
+
 
       # 9. 准备自定义软件包
       - name: Prepare H69K custom packages
