@@ -212,6 +212,7 @@ jobs:
           rm -rf openwrt/package/luci-theme-argon
           git clone --depth=1 https://github.com/jerrykuku/luci-theme-argon.git openwrt/package/luci-theme-argon
           test -s openwrt/package/luci-theme-argon/Makefile
+          test -s openwrt/package/luci-theme-argon/po/zh_Hans/argon-config.po
           echo 'Official Argon revision:'
           git -C openwrt/package/luci-theme-argon log -1 --format='%H %cs %s'
           grep -E '^(PKG_VERSION|PKG_RELEASE):=' openwrt/package/luci-theme-argon/Makefile
@@ -449,6 +450,7 @@ jobs:
           check_config CONFIG_TARGET_rockchip_armv8
           check_config CONFIG_TARGET_DEVICE_rockchip_armv8_DEVICE_hinlink_opc-h6xk
           check_config CONFIG_PACKAGE_luci-theme-argon
+          grep -qxF 'CONFIG_PACKAGE_luci-i18n-argon-config-zh-cn=y' .config || { echo '::error::Argon Simplified Chinese translation was dropped by defconfig'; exit 1; }
           if grep -qxF 'CONFIG_PACKAGE_luci-app-argon-config=y' .config; then echo '::error::Legacy standalone Argon Config conflicts with integrated theme'; exit 1; fi
 
           echo "===== Verify online OTA is disabled for custom firmware ====="
