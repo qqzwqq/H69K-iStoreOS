@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <g fill="none" stroke="#000" stroke-width="58" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M512 174v470"/>
-    <path d="M430 644h164"/>
-    <path d="M512 174l-176 470M512 174l176 470"/>
-    <path d="M430 644l-82 168M594 644l82 168"/>
-    <path d="M430 812h164"/>
-    <path d="M296 310c-94 72-150 181-150 300"/>
-    <path d="M728 310c94 72 150 181 150 300"/>
-    <path d="M378 392c-55 47-88 116-88 190"/>
-    <path d="M646 392c55 47 88 116 88 190"/>
+  <g fill="none" stroke="#000" stroke-width="88" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M512 390 350 824h324L512 390Z"/>
+    <path d="M428 616h168"/>
+    <path d="M390 724h244"/>
+    <path d="M512 390V218"/>
+    <path d="M330 270c-92 67-148 168-160 282"/>
+    <path d="M694 270c92 67 148 168 160 282"/>
+    <path d="M390 354c-49 39-81 95-91 158"/>
+    <path d="M634 354c49 39 81 95 91 158"/>
   </g>
-  <path fill="#000" d="M412 864h200v64H412z"/>
-  <text x="512" y="590" text-anchor="middle" font-family="Arial,sans-serif" font-size="154" font-weight="700" fill="#000">5G</text>
+  <rect x="382" y="452" width="260" height="142" rx="34" fill="#000"/>
+  <text x="512" y="555" text-anchor="middle" font-family="Arial,sans-serif" font-size="108" font-weight="700" fill="#fff">5G</text>
+  <path d="M300 884h424" fill="none" stroke="#000" stroke-width="88" stroke-linecap="round"/>
 </svg>
